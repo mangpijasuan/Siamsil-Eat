@@ -4,6 +4,7 @@
 
 **Stire** is the approved commercial technology brand, replacing the previous Siamsil Restaurant branding direction. Use Stire, not STIRE, in public-facing names. Siamsil Technologies remains the parent company. The brand is inspired by "Siamsil Technologies Integrated Ecosystem"; it is a standalone name, not a strict acronym. Restaurant and retail do not limit its meaning.
 
+- Official pronunciation: STYRE (/staɪr/), one syllable, rhyming with fire; founder approved.
 - Tagline: One Ecosystem. Endless Possibilities.
 - Colors: French navy (#183153), gold (#D4AF37), white.
 - First commercial product: Stire Restaurant.
@@ -11,7 +12,7 @@
 - Future portfolio: Stire Retail, Stire Inventory, Stire Web, Stire ERP, Stire Pay, Stire Trade, Stire Invest, Stire Cloud and Stire Intelligence. These are strategic directions, not claims of current availability. Financial products require separate architectural, legal and regulatory review; do not consolidate Olbos Trade or change payment behavior as part of this rebrand.
 - Preserve merchant branding, including Zogam Cafe. Keep optional "Powered by Stire" attribution off by default. Payments remain powered by Stripe.
 
-This founder decision supersedes the previous naming direction, including the Siamsil branding proposal in PR #50. It does not establish trademark clearance, legal registration, or approval of a final logo. Trademark, domain, pronunciation and Stripe similarity checks remain pending before public commercial launch; internal rebranding may proceed.
+This founder decision supersedes the previous naming direction, including the Siamsil branding proposal in PR #50. It does not establish trademark clearance, legal registration, or approval of a final logo. Trademark, domain, external pronunciation usability and Stripe similarity checks remain pending before public commercial launch; internal rebranding may proceed.
 
 ## Implementation and migration scope
 
