@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { GET } from "../app/robots/route";
+import { GET } from "../app/robots.txt/route";
 
 const original = process.env.ROBOTS_NOINDEX;
 afterEach(() => {
