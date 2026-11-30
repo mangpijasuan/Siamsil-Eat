@@ -1,6 +1,6 @@
-# STEOS vs ChowNow: one-page comparison
+# Siamsil vs ChowNow: one-page comparison
 
-Prepared 2026-11-27 for the founder. Fees and plans are the founder's decisions; nothing here changes them. Plan numbers for STEOS are the unapproved experiments in `lib/pricing.ts`.
+Prepared 2026-11-27 for the founder. Fees and plans are the founder's decisions; nothing here changes them. Plan numbers for Siamsil are the unapproved experiments in `lib/pricing.ts`.
 
 ## Where the facts come from
 
@@ -26,7 +26,7 @@ Includes: direct ordering, a Squarespace website, a branded app, a commission-fr
 
 Assumptions: $25 average order, no tax, tips or discounts; ChowNow Launch billed annually, without setup, printer or app fees; Stripe's card fee at 2.9% + $0.30 (about the same as ChowNow's 2.95% + $0.29). The marketplace column uses ChowNow's 22% figure, commission only.
 
-| Orders per month | ChowNow Launch | STEOS 3% + card fees | STEOS 6% all-in | STEOS 7% founding | STEOS growth plan* | Marketplace at 22% |
+| Orders per month | ChowNow Launch | Siamsil 3% + card fees | Siamsil 6% all-in | Siamsil 7% founding | Siamsil growth plan* | Marketplace at 22% |
 | --- | --- | --- | --- | --- | --- | --- |
 | 300 | $537 | $533 | $450 | $525 | $762 | $1,650 |
 | 1,000 | $1,257 | $1,775 | $1,500 | $1,750 | $2,354 | $5,500 |
@@ -34,9 +34,9 @@ Assumptions: $25 average order, no tax, tips or discounts; ChowNow Launch billed
 
 \*5% + card fees + $79 a month; not available yet because monthly billing is not built.
 
-**Where STEOS is cheaper than ChowNow Launch:** below about 306 orders a month on the 3% plan, 485 on the 6% all-in plan and 317 on the 7% founding plan. The growth plan is cheaper only below about 120, so as designed it does not work against ChowNow.
+**Where Siamsil is cheaper than ChowNow Launch:** below about 306 orders a month on the 3% plan, 485 on the 6% all-in plan and 317 on the 7% founding plan. The growth plan is cheaper only below about 120, so as designed it does not work against ChowNow.
 
-**Against a marketplace**, every STEOS plan saves most of the commission: at $25 an order, 6% all-in costs $1.50 against about $5.50.
+**Against a marketplace**, every Siamsil plan saves most of the commission: at $25 an order, 6% all-in costs $1.50 against about $5.50.
 
 ## Zogam Cafe: what we know so far
 
@@ -44,7 +44,7 @@ The cafe pays DoorDash **15%** (reported by the founder). Still to confirm from 
 
 Cost per order moved from DoorDash to direct ordering, by order size:
 
-| Order | DoorDash at 15% | STEOS 6% all-in | STEOS 7% founding | STEOS 3% + card fees |
+| Order | DoorDash at 15% | Siamsil 6% all-in | Siamsil 7% founding | Siamsil 3% + card fees |
 | --- | --- | --- | --- | --- |
 | $15 | $2.25 | $0.90 | $1.05 | $1.19 |
 | $25 | $3.75 | $1.50 | $1.75 | $1.78 |
@@ -55,25 +55,25 @@ At a $25 order the cafe saves about $2.00 to $2.25 for each order that moves fro
 Cautions:
 
 - The saving only applies to orders that would otherwise go through DoorDash. A customer who would have phoned or walked in costs the cafe a new fee on a direct order.
-- STEOS has no delivery. Only DoorDash pickup orders can move, so the real saving may be smaller than the table suggests.
-- DoorDash may charge card processing separately, which would make the comparison more favorable to STEOS. Confirm before quoting a number.
+- Siamsil has no delivery. Only DoorDash pickup orders can move, so the real saving may be smaller than the table suggests.
+- DoorDash may charge card processing separately, which would make the comparison more favorable to Siamsil. Confirm before quoting a number.
 
 ## Zogam Cafe worksheet (fill in the rest)
 
 1. Direct orders a month: ____   Average order: $____   Marketplace orders a month: ____
 2. What the cafe pays DoorDash a month (15% commission and any other fees): $____
-3. STEOS cost = orders × average order × plan rate (6% all-in, or 3% plus card fees of 2.9% + $0.30 per order).
+3. Siamsil cost = orders × average order × plan rate (6% all-in, or 3% plus card fees of 2.9% + $0.30 per order).
 4. Saving if marketplace orders move to direct ordering = line 2 minus line 3 for those orders.
 
-## Where STEOS can win
+## Where Siamsil can win
 
 - **Small and new restaurants:** a percentage with no setup fee or monthly bill is cheaper and less risky than a $229 subscription plus setup.
 - **All-in-one stack:** direct ordering, QR dine-in with pay-at-table, a till with split payments and a kitchen screen under one login, with no POS to integrate.
 - **Direct money:** card payments go to the restaurant's own Stripe account.
-- **No diner fee** on the STEOS storefront as built today (check before using it in marketing).
+- **No diner fee** on the Siamsil storefront as built today (check before using it in marketing).
 - **Founder-led support** for the pilot restaurants.
 
-## Where STEOS loses today
+## Where Siamsil loses today
 
 - **Discovery:** no marketplace, and no listings on Google, Apple Maps or Yelp.
 - **Marketing and loyalty:** no email, SMS or rewards. Customers get no message when an order is ready.
@@ -82,7 +82,7 @@ Cautions:
 
 ## Rules for what we say
 
-- **Do not say "commission-free".** STEOS takes a percentage per order. Say "a much lower rate than marketplaces, and no monthly fee".
+- **Do not say "commission-free".** Siamsil takes a percentage per order. Say "a much lower rate than marketplaces, and no monthly fee".
 - Quote ChowNow's figures only with their source and date, and call their 22% and $16K "their claim".
 - Do not promise features that are not built (notifications, loyalty, disputes).
 

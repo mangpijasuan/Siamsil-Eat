@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Backup and restore drill: dump a STEOS database, restore it into a new empty database and prove the copy is whole.
+# Backup and restore drill: dump a Siamsil database, restore it into a new empty database and prove the copy is whole.
 # It never writes to the source. It creates (and by default drops) one scratch database next to it.
 #
 #   SOURCE_OWNER_URL=postgres://owner:pw@host:5432/steos  RESTORE_DB=steos_restore_drill  scripts/backup-restore-drill.sh
