@@ -9,7 +9,7 @@ export const POST = handle(async (req) => {
   const body = await req.text();
   let event;
   try {
-    event = provider.parseWebhook(body, req.headers.get("stripe-signature"));
+    event = await provider.parseWebhook(body, req.headers.get("stripe-signature"));
   } catch (error) {
     if (provider.name === "stripe" && error instanceof HttpError) {
       await alert("stripe-webhook", "A Stripe webhook was rejected", { status: error.status });

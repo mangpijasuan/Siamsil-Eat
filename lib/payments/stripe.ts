@@ -74,7 +74,7 @@ export class StripeProvider implements PaymentProvider {
     return { id: refund.id, status: refundStatus(refund.status) };
   }
 
-  parseWebhook(rawBody: string, signature: string | null): PaymentEvent | null {
+  async parseWebhook(rawBody: string, signature: string | null): Promise<PaymentEvent | null> {
     const secret = process.env.STRIPE_WEBHOOK_SECRET;
     if (!secret) throw new HttpError(503, "Webhook secret is not configured");
     if (!signature) throw new HttpError(400, "Missing signature");
@@ -87,17 +87,28 @@ export class StripeProvider implements PaymentProvider {
     const occurredAt = new Date(event.created * 1000);
     if (event.type === "refund.created" || event.type === "refund.updated" || event.type === "refund.failed") {
       const refund = event.data.object;
-      const attempt = Number(refund.metadata?.refund_attempt);
       const intentId = typeof refund.payment_intent === "string" ? refund.payment_intent : refund.payment_intent?.id;
-      if (!intentId || !Number.isSafeInteger(attempt) || attempt < 1) return null;
+      if (!intentId) return null;
+      const base = { eventId: event.id, type: "refund" as const, occurredAt, providerPaymentId: intentId, account: event.account ?? null };
+      const attemptMetadata = refund.metadata?.refund_attempt;
+      if (attemptMetadata === undefined) {
+        if (!event.account || refund.status !== "succeeded" || refund.currency !== "usd" || refund.amount <= 0) return null;
+        // Dashboard refunds have no order metadata. Read the original direct charge's PaymentIntent.
+        const intent = await this.stripe.paymentIntents.retrieve(intentId, undefined, { stripeAccount: event.account });
+        if (intent.amount_received !== refund.amount) return null;
+        return {
+          ...base,
+          restaurantId: intent.metadata?.restaurant_id ?? null,
+          orderId: intent.metadata?.order_id ?? null,
+          refund: { id: refund.id, status: "succeeded", attempt: null, amountCents: refund.amount },
+        };
+      }
+      const attempt = Number(attemptMetadata);
+      if (!Number.isSafeInteger(attempt) || attempt < 1) return null;
       return {
-        eventId: event.id,
-        type: "refund",
-        occurredAt,
-        providerPaymentId: intentId,
+        ...base,
         restaurantId: refund.metadata?.restaurant_id ?? null,
         orderId: refund.metadata?.order_id ?? null,
-        account: event.account ?? null,
         refund: { id: refund.id, status: refundStatus(refund.status), attempt },
       };
     }

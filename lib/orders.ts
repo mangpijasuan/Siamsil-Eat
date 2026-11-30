@@ -289,7 +289,7 @@ async function recordRefund(
     refundedAt: succeeded ? at : null,
   }).where(eq(payments.id, payment.id));
 
-  if (refund.status !== "failed") {
+  if (refund.status !== "failed" && order.status !== "completed") {
     await db.update(orders).set({ status: "cancelled", cancelledAt: order.cancelledAt ?? at }).where(eq(orders.id, order.id));
   } else if (order.status === "cancelled" && payment.refundStatus === "pending") {
     await db.update(orders).set({ status: order.readyAt ? "ready" : "accepted", cancelledAt: null }).where(eq(orders.id, order.id));
@@ -355,8 +355,11 @@ export async function applyPaymentEvent(event: PaymentEvent): Promise<"applied" 
 
     const at = event.occurredAt ?? new Date();
     if (event.type === "refund" && event.refund) {
+      const refund = event.refund;
+      if (refund.attempt === null && (provider.name !== "stripe" || !event.account
+        || refund.status !== "succeeded" || refund.amountCents !== payment.amountCents)) return "ignored";
       if (!payment.capturedAt) throw new HttpError(503, "The capture is still being registered. Retry this event.");
-      await recordRefund(db, order, payment, event.refund, event.refund.attempt, at);
+      await recordRefund(db, order, payment, refund, refund.attempt ?? payment.refundAttempt, at);
     } else if (event.type === "captured") {
       if (!payment.capturedAt && !payment.refundedAt && payment.status !== "refunded") {
         await db.update(payments).set({ status: "captured", capturedAt: at, clientSecret: null }).where(eq(payments.id, payment.id));
@@ -635,16 +638,17 @@ export async function listOrderHistory(db: Tx, filter: HistoryFilter = {}) {
     conditions.push(/^\d{1,9}$/.test(digits) ? eq(orders.number, Number(digits)) : sql`${orders.customerName} ilike ${"%" + q.replace(/[%_\\]/g, "\\$&") + "%"}`);
   }
   const rows = await db
-    .select({ o: orders, tableLabel: diningTables.label })
+    .select({ o: orders, tableLabel: diningTables.label, refundedAt: payments.refundedAt })
     .from(orders)
     .leftJoin(diningTables, eq(orders.tableId, diningTables.id))
+    .leftJoin(payments, and(eq(orders.id, payments.orderId), eq(orders.restaurantId, payments.restaurantId)))
     .where(and(...conditions))
     // Number breaks ties, so paging never skips or repeats an order that shares a timestamp.
     .orderBy(desc(orders.createdAt), desc(orders.number))
     .limit(limit + 1)
     .offset(filter.offset ?? 0);
   return {
-    orders: rows.slice(0, limit).map(({ o, tableLabel }) => ({
+    orders: rows.slice(0, limit).map(({ o, tableLabel, refundedAt }) => ({
       id: o.id,
       number: o.number,
       status: o.status,
@@ -653,6 +657,7 @@ export async function listOrderHistory(db: Tx, filter: HistoryFilter = {}) {
       customerName: o.customerName,
       paymentMode: o.paymentMode,
       paid: !!o.paidAt,
+      refunded: !!refundedAt,
       totalCents: o.totalCents,
       discountCents: o.discountCents,
       createdAt: o.createdAt.toISOString(),

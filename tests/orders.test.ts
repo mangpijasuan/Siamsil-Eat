@@ -1,11 +1,13 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { SESSION_COOKIE, consumeLoginToken, requestLogin } from "../lib/auth";
-import { pool } from "../lib/db";
+import { pool, withTenant } from "../lib/db";
+import type Stripe from "stripe";
 import { outbox } from "../lib/mailer";
 import { getProvider, resetProviderForTests } from "../lib/payments/provider";
 import type { FakeProvider } from "../lib/payments/fake";
 import { StripeProvider } from "../lib/payments/stripe";
-import { applyPaymentEvent, expireStaleOrders, reconcilePendingRefunds } from "../lib/orders";
+import { applyPaymentEvent, expireStaleOrders, listOrderHistory, reconcilePendingRefunds } from "../lib/orders";
+import { buildReport } from "../lib/reports";
 import { POST as checkout } from "../app/api/r/[slug]/checkout/route";
 import { GET as orderStatus } from "../app/api/orders/[token]/route";
 import { POST as webhook } from "../app/api/webhooks/stripe/route";
@@ -405,6 +407,65 @@ describe("kitchen workflow", () => {
     expect((await cancelOrder(req("POST", { token: ownerToken }), idCtx(id))).status).toBe(502);
     provider.failRefund = false;
     expect(await statusOf(id)).toBe("accepted");
+  });
+
+  it("reconciles a signed, full Dashboard refund once and preserves completed fulfillment", async () => {
+    const { body } = await placeOrder();
+    const orderId = await orderIdFor(body.order.number, a.restaurantId);
+    await authorize(orderId, a.restaurantId);
+    await accept(req("POST", { token: ownerToken }), idCtx(orderId));
+    await ready(req("POST", { token: ownerToken }), idCtx(orderId));
+    await complete(req("POST", { token: ownerToken }), idCtx(orderId));
+
+    const account = "acct_dashboard_fixture";
+    await asOwner((c) => c.query("update orders set provider_account_id = $2 where id = $1", [orderId, account]));
+    const { rows: [payment] } = await asOwner((c) => c.query(
+      "update payments set provider = 'stripe' where order_id = $1 returning provider_payment_id, amount_cents", [orderId],
+    ));
+    const now = Math.floor(Date.now() / 1000);
+    const report = () => withTenant(a.restaurantId, (db) => buildReport(db, new Date((now - 60) * 1000), new Date((now + 60) * 1000)));
+    const before = (await report()).refunds;
+    const secret = "whsec_dashboard_fixture";
+    vi.stubEnv("PAYMENTS_PROVIDER", "stripe");
+    vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_fixture");
+    vi.stubEnv("STRIPE_WEBHOOK_SECRET", secret);
+    resetProviderForTests();
+    try {
+      const stripe = ((await getProvider()) as StripeProvider)["stripe"];
+      const retrieve = vi.spyOn(stripe.paymentIntents, "retrieve").mockResolvedValue({
+        amount_received: payment.amount_cents,
+        metadata: { order_id: orderId, restaurant_id: a.restaurantId },
+      } as unknown as Stripe.Response<Stripe.PaymentIntent>);
+      const deliver = async (eventId: string, amount: number, source = account, created = now) => {
+        const payload = JSON.stringify({
+          id: eventId, type: "refund.updated", account: source, created,
+          data: { object: { id: "re_dashboard_fixture", payment_intent: payment.provider_payment_id, amount, currency: "usd", status: "succeeded", metadata: {} } },
+        });
+        const signature = stripe.webhooks.generateTestHeaderString({ payload, secret });
+        return webhook(req("POST", { body: payload, headers: { "stripe-signature": signature } }), slugCtx(""));
+      };
+      const eventId = crypto.randomUUID();
+      expect(await (await deliver(crypto.randomUUID(), 100)).json()).toMatchObject({ handled: false });
+      expect(await (await deliver(crypto.randomUUID(), payment.amount_cents, "acct_wrong")).json()).toMatchObject({ result: "ignored" });
+      expect((await report()).refunds).toEqual(before);
+      expect(await (await deliver(eventId, payment.amount_cents)).json()).toMatchObject({ result: "applied" });
+      expect(retrieve).toHaveBeenCalledWith(payment.provider_payment_id, undefined, { stripeAccount: account });
+      expect(await (await deliver(eventId, payment.amount_cents)).json()).toMatchObject({ result: "duplicate" });
+      await deliver(crypto.randomUUID(), payment.amount_cents, account, now + 1);
+
+      const result = await (await orderStatus(req("GET"), { params: Promise.resolve({ token: body.orderToken }) })).json();
+      expect(result).toMatchObject({ status: "completed", refundStatus: "succeeded" });
+      const history = await withTenant(a.restaurantId, (db) => listOrderHistory(db, { q: String(body.order.number) }));
+      expect(history.orders).toMatchObject([{ status: "completed", refunded: true }]);
+      expect((await report()).refunds).toEqual({ count: before.count + 1, totalCents: before.totalCents + payment.amount_cents });
+      const { rows: [stored] } = await asOwner((c) => c.query("select refund_id, refunded_at from payments where order_id = $1", [orderId]));
+      expect(stored).toEqual({ refund_id: "re_dashboard_fixture", refunded_at: new Date(now * 1000) });
+    } finally {
+      vi.restoreAllMocks();
+      vi.unstubAllEnvs();
+      resetProviderForTests();
+      provider = await getProvider() as FakeProvider;
+    }
   });
 
   it("only owners can cancel, and other restaurants cannot touch the order", async () => {

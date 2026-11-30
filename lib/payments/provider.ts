@@ -27,7 +27,7 @@ export type PaymentEvent = {
   type: "authorized" | "captured" | "canceled" | "failed" | "refund";
   occurredAt?: Date;
   retryable?: boolean;
-  refund?: Refund & { attempt: number };
+  refund?: Refund & ({ attempt: number } | { attempt: null; amountCents: number });
   providerPaymentId: string;
   restaurantId: string | null;
   orderId: string | null;
@@ -44,7 +44,7 @@ export interface PaymentProvider {
   refund(input: RefundInput): Promise<Refund>;
   retrieveRefund?(id: string, connectedAccountId: string | null): Promise<Refund>;
   /** Checks the signature and translates the event. Returns null for events we do not use. */
-  parseWebhook(rawBody: string, signature: string | null): PaymentEvent | null;
+  parseWebhook(rawBody: string, signature: string | null): PaymentEvent | null | Promise<PaymentEvent | null>;
   publicConfig(connectedAccountId: string | null): { publishableKey: string | null; connectedAccountId: string | null };
 }
 
