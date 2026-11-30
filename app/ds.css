@@ -922,6 +922,9 @@ body:has(.sidebar) { padding-left: 0 !important; }
 .ds .hero p { color: var(--text-2); font-size: 1.15rem; max-width: 48ch; margin: 0 auto 26px; }
 .ds .features { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); padding-bottom: 64px; }
 
+/* A pickup guest has arrived: the kitchen's ticket says so, with their note. */
+.ds .ticket-arrived { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 12px; padding: 8px 12px; border-radius: 10px; background: var(--brand); color: var(--brand-ink); font-size: 0.95rem; }
+.ds .ticket-arrived .ticket-arrived-note { flex-basis: 100%; font-weight: 600; overflow-wrap: anywhere; }
 /* "Order again" on the storefront: the guest's last order, offered back with one tap. */
 .ds .reorder { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; padding: 14px 16px; margin-bottom: 20px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); }
 .ds .reorder-copy { min-width: 0; flex: 1 1 240px; }
