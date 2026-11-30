@@ -1,15 +1,15 @@
 # Domains
 
-Where STEOS lives on the internet today, how to keep it movable, and what changes when Siamsil Technologies acquires `siamsil.com`. Domain choices, DNS and the hosting panel are the founder's. This page records what the code needs and what to check.
+Where Siamsil Restaurant lives on the internet today, how to keep it movable, and what changes when Siamsil Technologies acquires `siamsil.com`. Domain choices, DNS and the hosting panel are the founder's. This page records what the code needs and what to check.
 
 ## Decisions
 
 | Question | Decision | Status |
 | --- | --- | --- |
 | Run on `siamsil.org` now, and move to `siamsil.com` later? | Yes. Nothing about launch waits for `.com`. | Recommended, founder to confirm |
-| Production address of STEOS | One address, chosen **once, before any QR code is printed**. Suggested: `app.siamsil.org` for sign-in and the dashboard. | **Founder to choose** |
+| Production address of Siamsil Restaurant | One address, chosen **once, before any QR code is printed**. Suggested: `app.siamsil.org` for sign-in and the dashboard. | **Founder to choose** |
 | Staging address | `steos-staging.siamsil.org` (exists) | In use |
-| Product subdomain per industry (`restaurant.siamsil.org`, `retail.siamsil.org` ...) | Not now. STEOS is one multi-tenant platform with configurable modules, not an app per industry (see [PRODUCT_VISION.md](PRODUCT_VISION.md)). Use the product name for the product. | Recommended |
+| Product subdomain per industry (`restaurant.siamsil.org`, `retail.siamsil.org` ...) | Not now. Siamsil is one multi-tenant platform with configurable modules, not an app per industry (see [PRODUCT_VISION.md](PRODUCT_VISION.md)). Use the product name for the product. | Recommended |
 | Separate `id`, `api`, `console`, `docs`, `help`, `status` services | Not now. Sign-in and the API live inside this app. Add a subdomain when a separate system really exists. `status` and `docs` are the likely first. | Recommended |
 | Keep both `siamsil.org` and `siamsil.com` long term | Yes. `.com` for the commercial brand, `.org` for the public and educational mission. | Founder's strategy |
 | A restaurant's own domain (such as `order.zogamcafe.com`) | Not built. Customers of ChowNow and TapTapEat expect it. Treat as a later feature, see below. | Not built |
