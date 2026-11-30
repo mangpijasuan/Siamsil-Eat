@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import robots from "../app/robots";
+import { GET } from "../app/robots.txt/route";
 
 const original = process.env.ROBOTS_NOINDEX;
 afterEach(() => {
@@ -8,20 +8,24 @@ afterEach(() => {
 });
 
 describe("robots.txt", () => {
-  it("tells crawlers to stay away when the environment is marked as not for search engines", () => {
+  it("tells crawlers to stay away when the environment is marked as not for search engines", async () => {
     process.env.ROBOTS_NOINDEX = "true";
-    expect(robots()).toEqual({ rules: { userAgent: "*", disallow: "/" } });
+    const response = GET();
+    expect(await response.text()).toBe("User-agent: *\nDisallow: /\n");
+    expect(response.headers.get("Cache-Control")).toBe("no-store, max-age=0");
   });
 
-  it("allows crawling by default, which is what production needs", () => {
+  it("allows crawling by default, which is what production needs", async () => {
     delete process.env.ROBOTS_NOINDEX;
-    expect(robots()).toEqual({ rules: { userAgent: "*", allow: "/" } });
+    const response = GET();
+    expect(await response.text()).toBe("User-agent: *\nAllow: /\n");
+    expect(response.headers.get("Cache-Control")).toBe("no-store, max-age=0");
   });
 
-  it("is not switched on by a value other than 'true'", () => {
+  it("is not switched on by a value other than 'true'", async () => {
     for (const value of ["false", "1", "yes", ""]) {
       process.env.ROBOTS_NOINDEX = value;
-      expect(robots(), value).toEqual({ rules: { userAgent: "*", allow: "/" } });
+      expect(await GET().text(), value).toBe("User-agent: *\nAllow: /\n");
     }
   });
 });
