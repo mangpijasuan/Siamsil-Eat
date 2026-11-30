@@ -3,9 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "../icons";
 import { Alert, Button, Segmented, StaffTopbar, api, useMe } from "../ui";
-import { OrdersTable } from "../orders-table";
+import { OrdersTable, type RecentOrder } from "../orders-table";
 
-type Order = { id: string; number: number; status: string; orderType: string; tableLabel: string | null; customerName: string; paid: boolean; totalCents: number; createdAt: string };
 type Status = "all" | "active" | "completed" | "closed";
 
 const PAGE = 25;
@@ -15,7 +14,7 @@ export default function Orders() {
   const [status, setStatus] = useState<Status>("all");
   const [type, setType] = useState("");
   const [query, setQuery] = useState("");
-  const [orders, setOrders] = useState<Order[] | null>(null);
+  const [orders, setOrders] = useState<RecentOrder[] | null>(null);
   const [more, setMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -37,7 +36,7 @@ export default function Orders() {
   useEffect(() => {
     const mine = ++seq.current;
     const t = setTimeout(async () => {
-      const r = await api<{ orders: Order[]; hasMore: boolean }>(url(0));
+      const r = await api<{ orders: RecentOrder[]; hasMore: boolean }>(url(0));
       if (mine !== seq.current) return;
       if (r.ok) {
         setOrders(r.data.orders);
@@ -54,7 +53,7 @@ export default function Orders() {
 
   async function loadMore() {
     setLoadingMore(true);
-    const r = await api<{ orders: Order[]; hasMore: boolean }>(url(orders?.length ?? 0));
+    const r = await api<{ orders: RecentOrder[]; hasMore: boolean }>(url(orders?.length ?? 0));
     setLoadingMore(false);
     if (r.ok) {
       setOrders((o) => [...(o ?? []), ...r.data.orders]);
