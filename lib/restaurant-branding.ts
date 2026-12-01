@@ -22,6 +22,7 @@ const mode = z
 export const restaurantBrandingSchema = z
   .object({
     colors: z.object({ light: mode, dark: mode.optional() }).strict().optional(),
+    template: z.literal("signature").optional(), // absent keeps the current storefront
     // The logo is shown as a white badge in a top bar. Files live in public/brands/.
     logo: z
       .object({
@@ -142,6 +143,7 @@ const same = (a: string | undefined, b: string) => a !== undefined && a.toLowerC
  */
 export function applyBrandingEdit(current: RestaurantBranding, edit: BrandingEdit): RestaurantBranding {
   const next: RestaurantBranding = {};
+  if (current.template) next.template = current.template;
   if (edit.color) {
     const light = same(current.colors?.light.brand, edit.color) ? current.colors!.light : { brand: edit.color.toLowerCase() };
     const dark = edit.colorDark ? (same(current.colors?.dark?.brand, edit.colorDark) ? current.colors!.dark! : { brand: edit.colorDark.toLowerCase() }) : undefined;

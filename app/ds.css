@@ -785,149 +785,443 @@ body:has(.sidebar) { padding-left: 0 !important; }
 .ds .rb-store .item-card:disabled { opacity: 1; }
 @media (min-width: 1100px) { .ds .rb-featured-grid { grid-template-columns: repeat(4, minmax(0,1fr)); } }
 @media (max-width: 520px) { .ds .rb-top-inner { gap: 12px; min-height: 72px; } .ds .rb-brand { height: 50px; padding: 4px 7px; border-radius: 12px; } .ds .rb-menu-link { font-size: .875rem; } .ds .rb-top-inner > .btn { padding-inline: 10px; font-size: .85rem; } .ds .rb-store .menu-grid.photos { grid-template-columns: repeat(2,minmax(0,1fr)); } .ds .rb-store .item-card.has-photo .item-body { padding-right: 14px; padding-bottom: 50px; } }
-.ds .platform-footer { margin-top: 48px; padding: 20px 16px 28px; text-align: center; color: var(--text-3); font-size: 0.8125rem; line-height: 1.6; }
-.ds .platform-footer p { margin: 0; }
+.ds .platform-footer { margin-top: 48px; padding: 20px 16…4953 tokens truncated… headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            items: cart.map((l) => ({ itemId: l.itemId, quantity: l.quantity, optionIds: l.optionIds, note: l.note || undefined })),
+            pickupTime: pickup === "asap" || !pickup ? undefined : pickup,
+            promoCode: promoCode || undefined,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (controller.signal.aborted) return;
+        setPricing(false);
+        if (res.ok) {
+          setQuoted({ key: quoteKey, quote: data });
+          setIssues([]);
+          // The server says whether the code worked. A code that does not apply is dropped, and the reason shown.
+          if (data.promoError) {
+            setPromoCode("");
+            setPromoMessage(data.promoError);
+          } else if (promoCode) setPromoMessage(null);
+        } else {
+          setQuoted(null);
+          setIssues(data.issues ?? [{ line: null, message: data.error ?? "Could not price your order" }]);
+        }
+      } catch {
+        if (!controller.signal.aborted) {
+          setPricing(false);
+          setQuoted(null);
+          setIssues([{ line: null, message: "Could not price your cart. Check your connection and try again." }]);
+        }
+      }
+    }, 250);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [cart, pickup, slug, promoCode, quoteKey]);
 
-/* Storefront 2.0: keep the restaurant's existing colors and ordering controls; scope the new layout to guest pages. */
-.ds .storefront-v2 { background: var(--bg); color: var(--text); min-height: 100dvh; }
-.ds .storefront-v2 .container { max-width: 1440px; }
-.ds .storefront-v2 .rb-top-inner { min-height: 76px; gap: 18px; }
-.ds .storefront-v2 .rb-brand { height: 56px; }
-.ds .store-v2-wordmark { color: var(--text); font-weight: 800; letter-spacing: -.03em; min-width: 0; overflow-wrap: anywhere; }
-.ds .storefront-v2 .rb-menu-link { text-transform: none; font-size: .95rem; font-weight: 650; border-bottom-width: 2px; }
-.ds .storefront-v2 .store-hero { padding-block: 18px; background: var(--surface); }
-.ds .store-v2-hero-inner { display: grid; align-items: stretch; gap: 0; }
-.ds .store-v2-hero-copy { display: flex; flex-direction: column; justify-content: center; gap: 12px; padding-block: 24px; }
-.ds .storefront-v2 .store-hero h1 { color: var(--text); font-size: clamp(2rem, 4vw, 3.6rem); letter-spacing: -.055em; line-height: 1.08; margin: 0; }
-.ds .storefront-v2 .rb-tagline { font-size: clamp(1rem, 1.8vw, 1.25rem); margin: 0; }
-.ds .store-v2-hero-photo { display: block; width: 100%; height: 100%; max-height: 260px; min-height: 140px; object-fit: cover; border-radius: 18px; }
-.ds .storefront-v2 .store-meta { max-width: 620px; }
-.ds .storefront-v2 .catnav { background: var(--surface); }
-.ds .storefront-v2 .chip { min-height: 40px; }
-.ds .storefront-v2 .chip[aria-current="true"] { color: var(--brand-ink); background: var(--brand); border-color: var(--brand); }
-.ds .storefront-v2 .store-layout { gap: 26px; padding-top: 26px; }
-.ds .storefront-v2 #rb-menu { min-width: 0; scroll-margin-top: 72px; }
-.ds .storefront-v2 .menu-section + .menu-section { margin-top: 36px; }
-.ds .storefront-v2 .menu-heading, .ds .storefront-v2 .rb-featured h2 { font-size: clamp(1.35rem, 2vw, 1.7rem); letter-spacing: -.035em; }
-.ds .storefront-v2 .menu-grid { gap: 14px; }
-.ds .storefront-v2 .item-card, .ds .storefront-v2 .rb-feature-card { border-radius: 16px; transition: border-color .18s, box-shadow .18s; }
-.ds .storefront-v2 .item-card:disabled { opacity: 1; }
-.ds .storefront-v2 .item-card.has-photo .item-body { padding: 14px 52px 14px 14px; width: 100%; }
-.ds .storefront-v2 .item-card .item-name { font-weight: 760; letter-spacing: -.02em; }
-.ds .storefront-v2 .item-card .item-price { color: var(--text); font-weight: 750; }
-.ds .storefront-v2 .item-photo { aspect-ratio: 16 / 10; }
-.ds .storefront-v2 .item-card.row.with-thumb { padding-right: 56px; }
-.ds .storefront-v2 .item-card.row.with-thumb .item-thumb { order: -1; width: 104px; height: 104px; }
-.ds .storefront-v2 .add-fab { background: var(--brand); color: var(--brand-ink); border: 0; width: 44px; height: 44px; }
-.ds .storefront-v2 .add-fab:hover { background: var(--brand-hover); }
-.ds .storefront-v2 .rb-feature-card { height: 100%; padding: 0; gap: 0; }
-.ds .storefront-v2 .rb-feature-card > img { aspect-ratio: 16/10; border-radius: 0; }
-.ds .storefront-v2 .rb-feature-card > span, .ds .storefront-v2 .rb-feature-card > strong { padding: 6px 14px; }
-.ds .storefront-v2 .rb-feature-card > span:first-of-type { padding-top: 14px; }
-.ds .storefront-v2 .rb-feature-card:disabled > strong { padding-bottom: 14px; }
-.ds .storefront-v2 .rb-feature-action { padding-bottom: 14px !important; }
-.ds .storefront-v2 .rb-featured-grid { align-items: stretch; }
-.ds .storefront-v2 .cart-head { padding: 20px; }
-.ds .storefront-v2 .cart-scroll > .empty { border: 0; padding-block: 36px; }
-.ds .storefront-v2 .store-v2-cart-footer { padding: 16px 20px; border-top: 1px solid var(--border); }
-.ds .storefront-v2 .cart-bar .btn { min-height: 52px; }
-@media (min-width: 700px) {
-  .ds .store-v2-hero-inner.with-photo { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; }
-}
-@media (min-width: 960px) {
-  .ds .storefront-v2 .store-layout { grid-template-columns: minmax(0, 1fr) minmax(300px, 340px); }
-  .ds .storefront-v2 .cart-panel { min-height: 320px; }
-  .ds .storefront-v2 .cart-scroll { flex: 1; }
-}
-@media (min-width: 1240px) {
-  .ds .storefront-v2 .menu-grid.photos { grid-template-columns: repeat(3,minmax(0,1fr)); }
-}
-@media (max-width: 699px) {
-  .ds .storefront-v2 .rb-top-inner { min-height: 68px; gap: 10px; }
-  .ds .storefront-v2 .rb-brand { height: 48px; }
-  .ds .storefront-v2 .store-hero { padding-block: 10px; }
-  .ds .store-v2-hero-copy { padding-block: 18px; }
-  .ds .store-v2-hero-photo { max-height: 170px; }
-  .ds .storefront-v2 .menu-grid.photos { grid-template-columns: 1fr; }
-  .ds .storefront-v2 .item-card.has-photo { flex-direction: row; align-items: center; padding: 10px; gap: 10px; }
-  .ds .storefront-v2 .item-card.has-photo .item-photo { width: 96px; height: 96px; border-radius: 12px; flex: none; }
-  .ds .storefront-v2 .item-card.has-photo .item-body { padding: 6px 48px 6px 0; }
-  .ds .storefront-v2 .item-card.row.with-thumb .item-thumb { width: 76px; height: 76px; }
-  .ds .storefront-v2 .item-card.row.with-thumb { padding: 10px 56px 10px 10px; }
-}
-.ds .testpay { border: 1.5px dashed var(--border-strong); border-radius: var(--radius); padding: 14px; background: var(--surface-2); }
-.ds .status-hero { text-align: center; padding: 28px 18px 22px; }
-.ds .progress { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 4px 0 0; padding: 0; list-style: none; }
-.ds .progress li { display: flex; flex-direction: column; gap: 8px; font-size: 0.8rem; font-weight: 600; color: var(--text-3); text-align: center; }
-.ds .progress li::before { content: ""; height: 6px; border-radius: 3px; background: var(--surface-3); }
-.ds .progress li.done { color: var(--text-2); }
-.ds .progress li.done::before { background: var(--success); }
-.ds .progress li.current { color: var(--text); }
-.ds .progress li.current::before { background: linear-gradient(90deg, var(--brand) 0 50%, var(--surface-3) 50%); background-size: 200% 100%; animation: shimmer 1.6s linear infinite; }
-.ds .pickup-box { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 14px; border-radius: var(--radius); background: var(--surface-2); font-size: 1.05rem; }
+  // Highlight the category currently on screen in the sticky nav.
+  useEffect(() => {
+    if (!store) return;
+    const sections = document.querySelectorAll<HTMLElement>("[data-category]");
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
+        if (visible) setActiveCat(visible.target.getAttribute("data-category"));
+      },
+      { rootMargin: "-80px 0px -60% 0px" },
+    );
+    sections.forEach((s) => observer.observe(s));
+    return () => observer.disconnect();
+  }, [store, search]);
 
-/* hours and settings */
-.ds .grid-2 { display: grid; gap: 16px; }
-@media (min-width: 820px) {
-  .ds .grid-2 { grid-template-columns: 1fr 1fr; align-items: start; }
+  // The browser tab shows the restaurant's own name, not the platform's.
+  useEffect(() => {
+    if (store?.restaurant.name) document.title = store.restaurant.name;
+  }, [store]);
+
+  // Escape closes the phone cart sheet.
+  useEffect(() => {
+    if (!cartOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setCartOpen(false);
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [cartOpen]);
+
+  const items = useMemo(() => new Map((store?.categories ?? []).flatMap((c) => c.items).map((i) => [i.id, i])), [store]);
+  const itemNames = useMemo(() => new Map([...items].map(([id, i]) => [id, i.name])), [items]);
+  const countByItem = useMemo(() => {
+    const m = new Map<string, number>();
+    cart.forEach((l) => m.set(l.itemId, (m.get(l.itemId) ?? 0) + l.quantity));
+    return m;
+  }, [cart]);
+  const tz = store?.restaurant.timezone;
+  // Slot times carry the time zone abbreviation, so a time that straddles a clock change cannot be misread.
+  const formatSlot = useCallback(
+    (iso: string) => new Intl.DateTimeFormat(undefined, { timeZone: tz, weekday: "short", timeZoneName: "short", hour: "numeric", minute: "2-digit" }).format(new Date(iso)),
+    [tz],
+  );
+
+  const addLine = useCallback(
+    (line: Omit<CartLine, "key">, name: string) => {
+      setCart((c) => {
+        // The same item with the same choices and note just adds to that line.
+        const same = c.find((l) => l.itemId === line.itemId && l.note === line.note && l.optionIds.slice().sort().join() === line.optionIds.slice().sort().join());
+        if (same) return c.map((l) => (l === same ? { ...l, quantity: Math.min(50, l.quantity + line.quantity) } : l));
+        return [...c, { ...line, key: crypto.randomUUID() }];
+      });
+      toast(`Added ${line.quantity > 1 ? `${line.quantity} × ` : ""}${name}`);
+    },
+    [toast],
+  );
+
+  // Puts a remembered order back in the cart. The same dish with the same choices and note just adds to that line.
+  const addMany = useCallback(
+    (lines: Omit<CartLine, "key">[], dropped: string[]) => {
+      setCart((c) => {
+        let next = c;
+        for (const line of lines) {
+          const same = next.find((l) => l.itemId === line.itemId && l.note === line.note && l.optionIds.slice().sort().join() === line.optionIds.slice().sort().join());
+          next = same
+            ? next.map((l) => (l === same ? { ...l, quantity: Math.min(50, l.quantity + line.quantity) } : l))
+            : [...next, { ...line, key: crypto.randomUUID() }];
+        }
+        return next;
+      });
+      toast(dropped.length ? `Added your last order. Not available: ${dropped.join(", ")}` : "Added your last order");
+    },
+    [toast],
+  );
+
+  if (loadError) {
+    return (
+      <main className="container container-sm page">
+        <div className="empty">
+          <Icon name="store" size={36} />
+          <p className="strong" style={{ color: "var(--text)" }}>{loadError}</p>
+          {!loadError.startsWith("We couldn't find") && (
+            <Button variant="primary" style={{ marginTop: 14 }} onClick={() => setReloadKey((k) => k + 1)}>
+              Try again
+            </Button>
+          )}
+        </div>
+      </main>
+    );
+  }
+  if (!store) return <StoreSkeleton />;
+
+  const { restaurant } = store;
+  // Seated guests do not need pickup times or opening hours; they only need the kitchen to be taking orders.
+  const canOrder = restaurant.orderingOpen && (!!table || !!pickup);
+  // A section shows big photo cards only when most of its dishes have a photo. Otherwise it is a clean list, with a small
+  // photo on the dishes that have one, so a menu that is still gaining photos never fills up with empty grey tiles.
+  const photoRich = (items: { imageUrl?: string | null }[]) => items.some((i) => i.imageUrl) && items.filter((i) => i.imageUrl).length * 2 >= items.length;
+  const tipCents = quote ? Math.round((quote.subtotalCents * tipPct) / 100) : 0;
+  const itemCount = cart.reduce((n, l) => n + l.quantity, 0);
+  const totalCents = quote ? quote.totalCents + tipCents : null;
+  const query = search.trim().toLowerCase();
+  const brand = restaurant.branding;
+  const css = brandCss(brand);
+  const categories = brand.search && query ? store.categories.map((c) => ({ ...c, items: c.items.filter((i) => `${i.name} ${i.description ?? ""} ${c.name}`.toLowerCase().includes(query)) })).filter((c) => c.items.length) : store.categories;
+  const featured = brand.featured?.length && !query ? brand.featured.map((name) => [...items.values()].find((i) => i.name === name)).filter((i): i is Item => !!i && i.available) : [];
+  // Use only the restaurant's own uploaded photography; a missing photo never becomes a misleading stock image.
+  const heroPhoto = (brand.featured ?? []).map((name) => [...items.values()].find((i) => i.name === name && i.imageUrl)).find(Boolean)?.imageUrl;
+
+  const status = !restaurant.orderingOpen
+    ? { tone: "badge-warning", label: "Ordering paused", detail: "Online ordering is paused right now. Please check back soon." }
+    : table
+      ? { tone: "badge-success", label: `Table ${table.label}`, detail: table.floorName ? `${table.floorName} · order from your seat` : "Order from your seat" }
+      : restaurant.openNow && restaurant.asap
+      ? { tone: "badge-success", label: "Open now", detail: `Pickup from ${formatSlot(restaurant.asap)}` }
+      : slots.length
+        ? { tone: "badge", label: "Closed now", detail: `Order ahead for pickup from ${formatSlot(slots[0])}` }
+        : { tone: "badge", label: "Closed", detail: "No pickup times are available right now." };
+
+  return (
+    <div className={`storefront-v2${hasBranding(brand) ? " rb-store" : ""}${brand.template === "signature" ? " storefront-signature" : ""}`}>
+      {css && <style>{css}</style>}
+      <div className="rb-top"><div className="container rb-top-inner">
+        {brand.logo ? <a href="#rb-menu" className="rb-brand" aria-label={`${restaurant.name} menu`}><img src={brand.logo.src} width={brand.logo.width} height={brand.logo.height} alt={brand.logo.alt} /></a> : <a href="#rb-menu" className="store-v2-wordmark">{restaurant.name}</a>}
+        <a href="#rb-menu" className="rb-menu-link">Menu</a>
+        <CustomerAppearanceControl />
+        <Button variant="primary" icon="bag" onClick={() => { setCartOpen(true); if (window.matchMedia("(min-width: 960px)").matches) document.getElementById("store-cart")?.scrollIntoView({ block: "nearest" }); }}>Your order {totalCents !== null ? `· ${money(totalCents)}` : `· ${itemCount}`}</Button>
+      </div></div>
+      <header className="store-hero">
+        <div className={`container store-v2-hero-inner${heroPhoto ? " with-photo" : ""}`}>
+          <div className="store-v2-hero-copy">
+          <h1>{restaurant.name}</h1>
+          {brand.tagline && <p className="rb-tagline">{brand.tagline}</p>}
+          <div className="store-meta">
+            <span className={`badge ${status.tone}`}>
+              <span className="dot" />
+              {status.label}
+            </span>
+            <span>
+              <Icon name="clock" size={16} />
+              {status.detail}
+            </span>
+            {!table && (
+              <span>
+                <Icon name="bag" size={16} />
+                Pickup only
+              </span>
+            )}
+            {table && (
+              <Button size="sm" icon="bell" onClick={() => setHelpOpen(true)}>
+                Call waiter or ask for the bill
+              </Button>
+            )}
+          </div>
+          </div>
+          {heroPhoto && <img className="store-v2-hero-photo" src={heroPhoto} alt="" />}
+        </div>
+      </header>
+
+      {categories.length > 1 && (
+        <nav className="catnav" aria-label="Menu sections">
+          <div className="container catnav-inner">
+            {categories.map((c) => (
+              <button
+                key={c.id}
+                className="chip"
+                aria-current={(activeCat ?? categories[0]?.id) === c.id}
+                onClick={() => document.getElementById(`cat-${c.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" })}
+              >
+                {c.name}
+              </button>
+            ))}
+          </div>
+        </nav>
+      )}
+
+      <div className="container store-layout">
+        <main id="rb-menu">
+          {!table && <OrderAgain slug={slug} items={items} names={itemNames} cartEmpty={cart.length === 0} onAdd={addMany} />}
+          {brand.search && <div className="rb-search"><label htmlFor="rb-search">Explore the menu</label><div className="rb-search-field"><Icon name="search" size={20} /><input id="rb-search" className="input" placeholder="Search dishes or ingredients" value={search} onChange={(e) => setSearch(e.target.value)} />{search && <Button size="sm" variant="ghost" onClick={() => setSearch("")}>Clear</Button>}</div></div>}
+          {featured.length > 0 && <section className="rb-featured" aria-label="Featured dishes"><h2>Explore our favorites</h2><div className="rb-featured-grid">{featured.map((item) => <button key={item.id} className="rb-feature-card" disabled={!canOrder} onClick={() => setPicking(item)}>{item.imageUrl && <img src={item.imageUrl} alt="" loading="lazy" />}<span>{item.name}</span><strong>{money(item.priceCents)}</strong>{canOrder && <span className="rb-feature-action">Choose options <Icon name="plus" size={16} /></span>}</button>)}</div></section>}
+          {brand.search && query && categories.length === 0 && <div className="empty"><p>No dishes match your search.</p><Button onClick={() => setSearch("")}>See all dishes</Button></div>}
+          {store.categories.length === 0 && (
+            <div className="empty">
+              <Icon name="store" size={36} />
+              <p>The menu is being updated. Please check back soon.</p>
+            </div>
+          )}
+          {categories.map((category) => {
+            const hasPhotos = photoRich(category.items);
+            return (
+            <section key={category.id} id={`cat-${category.id}`} data-category={category.id} className="menu-section" aria-labelledby={`h-${category.id}`}>
+              <h2 id={`h-${category.id}`} className="menu-heading">{category.name}<span className="menu-count">{category.items.length}</span></h2>
+              <div className={`menu-grid ${hasPhotos ? "photos" : "rows"}`}>
+                {category.items.map((item) => {
+                  const inCart = countByItem.get(item.id) ?? 0;
+                  const orderable = item.available && canOrder;
+                  const quickAdd = item.modifierGroups.every((g) => g.minChoices === 0);
+                  return (
+                    <div key={item.id} style={{ position: "relative" }}>
+                      <button className={`item-card ${hasPhotos ? "has-photo" : `row${item.imageUrl ? " with-thumb" : ""}`}`}disabled={!orderable} onClick={() => setPicking(item)} aria-label={`${item.name}, ${money(item.priceCents)}${item.available ? "" : ", sold out"}`}>
+                        {hasPhotos &&
+                          (item.imageUrl ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img className="item-photo" src={item.imageUrl} alt="" loading="lazy" />
+                          ) : (
+                            <span className="item-photo item-photo-empty" aria-hidden="true"><Icon name="image" size={28} /></span>
+                          ))}
+                        <div className="item-body">
+                          <span className="item-name">{item.name}</span>
+                          {item.description && <span className="item-desc clamp-2">{item.description}</span>}
+                          <span className="item-price">
+                            {money(item.priceCents)}
+                            {!item.available && <span className="badge badge-danger" style={{ marginLeft: 8 }}>Sold out</span>}
+                          </span>
+                        </div>
+                        {!hasPhotos && item.imageUrl && (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img className="item-thumb" src={item.imageUrl} alt="" loading="lazy" />
+                        )}
+                      </button>
+                      {inCart > 0 && <span className="in-cart" aria-label={`${inCart} in your order`}>{inCart}</span>}
+                      {orderable && (
+                        <button
+                          className="add-fab"
+                          aria-label={quickAdd ? `Add one ${item.name}` : `Choose options for ${item.name}`}
+                          onClick={() => (quickAdd ? addLine({ itemId: item.id, quantity: 1, optionIds: [], note: "" }, item.name) : setPicking(item))}
+                        >
+                          <Icon name="plus" size={18} strokeWidth={2.5} />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+            );
+          })}
+        </main>
+
+        <div className={`cart-backdrop ${cartOpen ? "open" : ""}`} onClick={() => setCartOpen(false)} aria-hidden="true" />
+        <aside id="store-cart" className={`cart-panel ${cartOpen ? "open" : ""}`} aria-label="Your order">
+          <div className="cart-head">
+            <div>
+              <h2>Your order</h2>
+              {itemCount > 0 && <div className="subtle">{plural(itemCount, "item")}</div>}
+            </div>
+            <Button variant="ghost" icon="x" aria-label="Close your order" className="cart-close" onClick={() => setCartOpen(false)} />
+          </div>
+          <div className="cart-scroll">
+            {cart.length === 0 ? (
+              <div className="empty">
+                <Icon name="bag" size={32} />
+                <p className="strong">Your order is empty.</p>
+                <p className="small">{canOrder ? "Tap an item to add it." : status.detail}</p>
+              </div>
+            ) : (
+              <>
+                <div>
+                  {cart.map((line, index) => {
+                    const priced = quote?.lines[index];
+                    const item = items.get(line.itemId);
+                    const lineIssues = issues.filter((i) => i.line === index);
+                    return (
+                      <div key={line.key} className="cart-line">
+                        <div className="strong">{item?.name ?? "Item"}</div>
+                        <div className="strong num">{priced ? money(priced.lineTotalCents) : <Skeleton width={52} height={14} />}</div>
+                        <div className="subtle" style={{ gridColumn: "1 / -1" }}>
+                          {priced && priced.options.length > 0 && <div>{priced.options.map((o) => o.name).join(", ")}</div>}
+                          {line.note && <div>“{line.note}”</div>}
+                        </div>
+                        {lineIssues.map((i) => (
+                          <div key={i.message} className="error-text" role="alert" style={{ gridColumn: "1 / -1" }}>{i.message}</div>
+                        ))}
+                        <div style={{ gridColumn: "1 / -1" }}>
+                          <Stepper
+                            size="sm"
+                            min={0}
+                            value={line.quantity}
+                            label={`Quantity of ${item?.name ?? "item"}`}
+                            onChange={(q) => setCart((c) => (q === 0 ? c.filter((l) => l.key !== line.key) : c.map((l) => (l.key === line.key ? { ...l, quantity: q } : l))))}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                {issues.filter((i) => i.line === null).map((i) => (
+                  <Alert key={i.message} tone="danger">{i.message}</Alert>
+                ))}
+
+                <div className="stack" style={{ marginTop: 14 }}>
+                  {!table && (
+                    <label className="field">
+                      <span className="label">Pickup time</span>
+                      <select className="select" value={pickup} onChange={(e) => setPickup(e.target.value)} disabled={!canOrder}>
+                        {restaurant.openNow && restaurant.asap && <option value="asap">As soon as possible · {formatSlot(restaurant.asap)}</option>}
+                        {slots.map((s) => (
+                          <option key={s} value={s}>{formatSlot(s)}</option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  <div className="field">
+                    <span className="label">Tip for the kitchen</span>
+                    <Segmented label="Tip" value={tipPct} onChange={setTipPct} options={TIPS.map((p) => ({ value: p, label: p === 0 ? "None" : `${p}%` }))} />
+                  </div>
+                </div>
+
+                <div className="stack" style={{ "--gap": "8px", marginTop: 12 } as React.CSSProperties}>
+                  {quote?.discountLabel ? (
+                    <div className="row-between">
+                      <span className="badge badge-success"><Icon name="check" size={14} /> {quote.discountLabel} applied</span>
+                      <Button variant="ghost" size="sm" onClick={() => { setPromoCode(""); setPromoDraft(""); setPromoMessage(null); }}>Remove</Button>
+                    </div>
+                  ) : promoOpen ? (
+                    <form className="row" onSubmit={(e) => { e.preventDefault(); if (promoDraft.trim()) { setPromoMessage(null); setPromoCode(promoDraft.trim()); } }}>
+                      <input className="input grow" style={{ textTransform: "uppercase" }} placeholder="Promo code" aria-label="Promo code" value={promoDraft} maxLength={24} onChange={(e) => setPromoDraft(e.target.value)} aria-invalid={!!promoMessage} />
+                      <Button type="submit" disabled={!promoDraft.trim()}>Apply</Button>
+                    </form>
+                  ) : (
+                    <Button variant="ghost" size="sm" onClick={() => setPromoOpen(true)} style={{ alignSelf: "flex-start" }}>Have a promo code?</Button>
+                  )}
+                  {promoMessage && <span className="error-text" role="alert">{promoMessage}</span>}
+                </div>
+
+                <div className="totals" aria-busy={pricing}>
+                  <div className="row-between muted"><span>Subtotal</span><span>{quote ? money(quote.subtotalCents) : "—"}</span></div>
+                  {quote && quote.discountCents > 0 && <div className="row-between" style={{ color: "var(--success)" }}><span>{quote.discountLabel}</span><span>− {money(quote.discountCents)}</span></div>}
+                  <div className="row-between muted"><span>Tax ({(restaurant.taxRateBps / 100).toFixed(2)}%)</span><span>{quote ? money(quote.taxCents) : "—"}</span></div>
+                  {tipCents > 0 && <div className="row-between muted"><span>Tip</span><span>{money(tipCents)}</span></div>}
+                  <div className="row-between grand"><span>Total</span><span>{totalCents !== null ? money(totalCents) : "—"}</span></div>
+                </div>
+
+                {quote && totalCents !== null && (
+                  <Checkout
+                    slug={slug}
+                    lines={cart.map((l) => ({ itemId: l.itemId, quantity: l.quantity, optionIds: l.optionIds, note: l.note }))}
+                    pickup={pickup}
+                    tipCents={tipCents}
+                    totalCents={totalCents}
+                    canOrder={canOrder && issues.length === 0 && !pricing}
+                    onClearCart={() => { if (!table) rememberOrder(slug, cart, (id) => items.get(id)?.name); setCart([]); }}
+                    promoCode={quote?.discountLabel ? promoCode : undefined}
+                    table={table}
+                  />
+                )}
+                {!canOrder && <Alert tone="warning">{status.detail}</Alert>}
+              </>
+            )}
+          </div>
+          {cart.length === 0 && <div className="store-v2-cart-footer"><Button variant="primary" size="lg" block disabled>Checkout</Button></div>}
+        </aside>
+      </div>
+
+      {!cartOpen && (
+        <div className="cart-bar">
+          <Button variant="primary" size="lg" block onClick={() => setCartOpen(true)}>
+            <span className="row" style={{ "--gap": "10px" } as React.CSSProperties}>
+              <span className="cart-count">{itemCount}</span>
+              View order
+            </span>
+            <span className="num">{totalCents !== null ? money(totalCents) : ""}</span>
+          </Button>
+        </div>
+      )}
+
+      {picking && (
+        <ItemSheet
+          item={picking}
+          onClose={() => setPicking(null)}
+          onAdd={(line) => {
+            addLine(line, picking.name);
+            setPicking(null);
+          }}
+        />
+      )}
+      {helpOpen && table && <HelpSheet token={table.token} label={table.label} onClose={() => setHelpOpen(false)} />}
+      {!cartOpen && toasts}
+    </div>
+  );
 }
 
-/* ============================================================ weekly hours editor */
-.ds .hours { display: grid; gap: 10px; }
-.ds .hours-day { border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; margin: 0; min-width: 0; }
-.ds .hours-day legend { float: left; width: 116px; padding: 0; margin: 0 8px 0 0; line-height: 44px; }
-.ds .hours-day > div { overflow: hidden; }
-.ds .hours-period { flex-wrap: wrap; align-items: center; }
-.ds .hours-period .field { width: 160px; }
-.ds .hours-midnight { font-size: 0.9rem; color: var(--text-2); white-space: nowrap; }
-/* On a phone each period is two tidy rows: the two times, then the midnight option with the remove button. */
-@media (max-width: 520px) {
-  .ds .hours-period { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px 10px; }
-  .ds .hours-period .field { width: auto; }
-  .ds .hours-period .input { padding-inline: 8px; font-size: 0.95rem; }
-  .ds .hours-period .hours-midnight { grid-column: 1 / span 2; }
-  .ds .hours-period .btn { justify-self: end; }
+function StoreSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="Loading menu">
+      <header className="store-hero">
+        <div className="container stack">
+          <Skeleton height={34} width="55%" />
+          <Skeleton height={18} width="40%" />
+        </div>
+      </header>
+      <div className="container store-layout">
+        <div className="menu-grid">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div key={i} className="card stack" style={{ "--gap": "10px" } as React.CSSProperties}>
+              <Skeleton height={18} width="60%" />
+              <Skeleton height={14} />
+              <Skeleton height={14} width="30%" />
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
 }
-@media (max-width: 520px) { .ds .hours-day legend { float: none; width: auto; line-height: 1.3; margin-bottom: 8px; } }
-
-/* reports and pricing */
-.ds .stat-note { font-size: 0.8125rem; color: var(--text-3); margin-top: 2px; }
-.ds .bars { display: flex; align-items: flex-end; gap: 4px; height: 160px; padding-top: 8px; }
-.ds .bar-col { position: relative; flex: 1 1 0; min-width: 3px; max-width: 56px; height: 100%; display: flex; align-items: flex-end; outline-offset: 1px; }
-.ds .bar { width: 100%; min-height: 2px; background: var(--series); border-radius: 4px 4px 0 0; transition: opacity 0.15s; }
-.ds .bars:hover .bar { opacity: 0.45; }
-.ds .bars .bar-col:hover .bar, .ds .bars .bar-col:focus-visible .bar { opacity: 1; }
-.ds .bar-tip { position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); z-index: 5; pointer-events: none; white-space: nowrap; padding: 6px 10px; border-radius: 8px; background: var(--text); color: var(--bg); font-size: 0.8125rem; font-weight: 600; box-shadow: var(--shadow-lg); opacity: 0; transition: opacity 0.12s; }
-.ds .bar-col:hover .bar-tip, .ds .bar-col:focus-visible .bar-tip { opacity: 1; }
-.ds .bar-col:first-child .bar-tip { left: 0; transform: none; }
-.ds .bar-col:last-child .bar-tip { left: auto; right: 0; transform: none; }
-.ds .axis { display: flex; justify-content: space-between; margin-top: 8px; color: var(--text-3); font-size: 0.8125rem; border-top: 1px solid var(--border); padding-top: 6px; }
-.ds .plans { display: grid; gap: 14px; }
-@media (min-width: 820px) {
-  .ds .plans { grid-template-columns: repeat(2, 1fr); }
-}
-.ds .plan { position: relative; display: flex; flex-direction: column; gap: 10px; padding: 20px; border: 1.5px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
-.ds .plan.current { border-color: var(--success); box-shadow: 0 0 0 3px var(--success-soft); }
-.ds .plan.unavailable { opacity: 0.65; }
-.ds .plan-price { font-size: 1.9rem; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
-.ds .plan-price small { font-size: 0.9rem; font-weight: 600; color: var(--text-2); letter-spacing: 0; }
-.ds .plan-best { position: absolute; top: -11px; right: 16px; }
-
-/* sign-in and home */
-.ds .auth-wrap { min-height: 100dvh; display: grid; place-items: center; padding: 24px 16px; background: radial-gradient(1200px 500px at 50% -10%, var(--brand-soft), transparent 70%), var(--bg); }
-.ds .auth-card { width: 100%; max-width: 420px; }
-.ds .auth-card .logo { width: 44px; height: 44px; border-radius: 12px; font-size: 1.2rem; }
-.ds .hero { padding: 72px 0 56px; text-align: center; }
-.ds .hero h1 { font-size: clamp(2.1rem, 1.4rem + 3vw, 3.4rem); font-weight: 800; letter-spacing: -0.03em; max-width: 16ch; margin: 0 auto 14px; }
-.ds .hero p { color: var(--text-2); font-size: 1.15rem; max-width: 48ch; margin: 0 auto 26px; }
-.ds .features { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); padding-bottom: 64px; }
-
-/* A pickup guest has arrived: the kitchen's ticket says so, with their note. */
-.ds .ticket-arrived { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 12px; padding: 8px 12px; border-radius: 10px; background: var(--brand); color: var(--brand-ink); font-size: 0.95rem; }
-.ds .ticket-arrived .ticket-arrived-note { flex-basis: 100%; font-weight: 600; overflow-wrap: anywhere; }
-/* "Order again" on the storefront: the guest's last order, offered back with one tap. */
-.ds .reorder { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; padding: 14px 16px; margin-bottom: 20px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); }
-.ds .reorder-copy { min-width: 0; flex: 1 1 240px; }
-.ds .reorder-copy h2 { display: flex; align-items: center; gap: 8px; font-size: 1.05rem; color: var(--brand); }
-.ds .reorder-items { margin: 4px 0 0; font-weight: 600; overflow-wrap: anywhere; }
-.ds .reorder-actions { display: flex; gap: 8px; flex-wrap: wrap; }
