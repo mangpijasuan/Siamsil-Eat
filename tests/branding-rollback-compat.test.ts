@@ -8,15 +8,19 @@ describe("Signature rollback-compatible branding reader", () => {
     tagline: "Welcome", featured: ["Noodles"], search: true,
   };
 
-  it("keeps known merchant branding when Signature was selected", () => {
-    expect(parseBranding({ ...branding, template: "signature" })).toEqual(branding);
+  it("retains the Signature field and all merchant branding on read", () => {
+    expect(parseBranding({ ...branding, template: "signature" })).toEqual({ ...branding, template: "signature" });
   });
 
-  it("retains merchant branding but drops the template if an owner saves on the compatibility release", () => {
+  it("preserves the Signature selection and merchant branding on an owner edit", () => {
     const read = parseBranding({ ...branding, template: "signature" });
     const saved = applyBrandingEdit(read, { color: "#17623b", colorDark: null, tagline: "Updated", featured: ["Noodles"], search: true });
-    expect(saved).toEqual({ ...branding, tagline: "Updated" });
-    expect(saved).not.toHaveProperty("template");
+    expect(saved).toEqual({ ...branding, template: "signature", tagline: "Updated" });
+  });
+
+  it("does not enable Signature for existing restaurants", () => {
+    expect(parseBranding(branding)).toEqual(branding);
+    expect(applyBrandingEdit(branding, { color: "#17623b", colorDark: null, tagline: "Updated", featured: ["Noodles"], search: true })).not.toHaveProperty("template");
   });
 
   it("still rejects unknown fields, invalid templates, and invalid branding", () => {
