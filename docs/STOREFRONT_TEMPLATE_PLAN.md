@@ -10,7 +10,7 @@ How to use the Figma prototype of the customer storefront ("Restaurant Ordering 
 | --- | --- | --- |
 | Stack | Vite, React 19 and plain CSS (Tailwind is installed but barely used) | Next.js App Router, React 19, TypeScript, our design system (`app/ds.css`, `app/ui.tsx`) |
 | Data | Hardcoded: two templates (a sample restaurant and Zogam), one stock photo cropped per dish | Real menus from the database, restaurant data and per-restaurant branding |
-| Prices and tax | Computed in the browser (extras at a flat $1.50, tax at 8.52%) | **Computed by the server**; the browser never decides a price |
+| Prices and tax | Computed in the browser (extras at a flat $1.50, tax at 8.52%) | **Item prices, discounts and tax are computed by the server.** The one exception today is the tip: the browser works out `tipCents` from the chosen percentage of the server's subtotal and sends it, and the server only checks that it is between 0 and $1,000. Whether to move that to the server is a separate decision |
 | Payment | Plain text boxes for card number, expiry and CVC, prefilled with `4242 4242 4242 4242` | Card details go straight from the browser to Stripe's own payment element |
 | Scope | One file, 836 lines: storefront, item sheet, cart drawer, staged checkout, confirmation page, and a separate kitchen display prototype | Many screens with tests at phone, tablet and desktop sizes |
 
@@ -27,7 +27,7 @@ The export's own `CLAUDE.md`, `AGENTS.md`, `.figma/` and `.tmp/` files belong to
 | Email field, and "we'll share updates" | We collect name and phone today. Email needs backend work and consent | Add only with the order-ready notification feature (backlog 3) |
 | Prefilled "Alex Morgan" details | Demo data | Our saved-details behavior, which fills only what the guest typed before |
 | Zogam's address "6930 S Lewis Ave, Tulsa" and "From the Chin Hills to Tulsa" | Unverified. The owner must confirm | Owner-entered data (see section 4) |
-| Footer "Designed and powered by Siamsil Eat" | The name is not settled. "Powered by" is off by default on restaurant storefronts and is the founder's choice | Follow `branding.poweredBy.enabled` and `lib/branding.ts` |
+| Footer "Designed and powered by Siamsil Eat" | "Siamsil Eat" is not an approved identity. The approved names are in `lib/branding.ts` and [PRODUCT_NAMES.md](PRODUCT_NAMES.md) (Siamsil Restaurant). "Powered by" is off by default on restaurant storefronts and is the founder's choice | Show no product name on diner pages; follow `branding.poweredBy.enabled` |
 | "All systems operational" (kitchen footer) | Overclaims. It was already removed from the kitchen restyle (#62) for this reason | "Connected" |
 | The "Template preview" dropdown and "Simulate new order" button | Design tools | An owner setting, if at all. Never visible to diners |
 | Google Fonts loaded from Google's servers | Slower, and sends every visitor's address to a third party | Self-host the fonts, or use system fonts |
@@ -70,12 +70,12 @@ Confirming a decline with "release the payment hold"; an undo toast; elapsed aga
 
 | Needed for | Missing today | Notes |
 | --- | --- | --- |
-| Header, footer, cart note | **Street address** and **phone** | Not on the restaurant record. The owner list already asks for them. A migration, validation and an owner field |
+| Header, footer, cart note | **Showing the address and phone, and an owner screen to edit them.** The data itself already exists | The location record already stores the address line, city, state, postal code and phone (`locations`), and receipts read the default location's. Reuse those fields; do not add restaurant-level copies, or the storefront and receipts will disagree. Today no screen or importer sets them (database only), and the storefront does not show them |
 | Hero | **Hero photo** and **headline and description copy** | Branding data has a logo, tagline and favorites. No hero or longer text |
 | Cards | **Dish labels** (Guest favorite, Vegetarian, Plant-based, House special) | `featured` gives favorites only. Dietary labels need item data from the owner and a decision on wording |
 | Template choice | **A template or layout field** | Branding data has none |
 | Open status | Real hours text such as "Open until 8:30 PM" | Hours exist; the sentence must be built from them and the time zone |
-| Tips copy | What tips are used for | A restaurant-controlled sentence |
+| Tips copy | What tips are used for | The current checkout says "Tip for the kitchen". A restaurant-controlled sentence, so the wording matches what the restaurant does |
 
 Any new field needs an owner screen, validation, tests, and a migration run **before** the code is deployed.
 
@@ -85,7 +85,7 @@ One small pull request each, with screenshots at phone, tablet and desktop sizes
 
 1. **Fonts and tokens.** Self-hosted fonts; map the palette to our existing tokens. No visible layout change.
 2. **Menu page look.** Header, optional hero, search, chips and cards, behind a per-restaurant setting that is **off by default**. Zogam is the first to turn it on.
-3. **Restaurant data.** Address, phone, hero photo and copy fields, with an owner screen.
+3. **Restaurant data.** An owner screen to edit the default location's address and phone (no migration; the fields exist), and showing them on the storefront. Hero photo and hero copy are new fields and need a migration, validation and an owner screen.
 4. **Item sheet polish.** Visual only.
 5. **Staged checkout.** Details, then Payment, then Confirmation, with the summary panel. Server pricing, Stripe handling and retry protection exactly as they are. Needs its own end-to-end tests.
 6. **Cart line editing and confirmation status track.**
@@ -95,7 +95,7 @@ One small pull request each, with screenshots at phone, tablet and desktop sizes
 
 - The Stripe scenarios in [STRIPE_SANDBOX.md](STRIPE_SANDBOX.md) are confirmed in [LAUNCH_EVIDENCE.md](LAUNCH_EVIDENCE.md).
 - Zogam Cafe has taken its first live order, or the founder has decided to do this earlier and accepted the risk.
-- The product name is settled ([PRODUCT_NAMES.md](PRODUCT_NAMES.md), [COMPETITIVE_STRATEGY.md](COMPETITIVE_STRATEGY.md)).
+- Names follow `lib/branding.ts` and [PRODUCT_NAMES.md](PRODUCT_NAMES.md): the approved product identity is **Siamsil Restaurant**, and the founder is keeping the Siamsil name for now. Templates show no product name. "Siamsil Eat" and "Stire" are not approved identities and must not appear.
 - Contrast, no-photo and three-size checks are part of each pull request.
 
 ## 7. Checks that apply to every step
@@ -107,6 +107,6 @@ One small pull request each, with screenshots at phone, tablet and desktop sizes
 | Three sizes | Phone, tablet and desktop, with no sideways scrolling |
 | Reduced motion | Hover lifts and drawer animation respect it |
 | Keyboard and screen reader | Focus order, labels and the drawer and sheet focus handling kept |
-| Pricing | The browser shows only server-returned prices |
+| Pricing | The browser shows server-returned item prices, discounts and tax. The tip amount is computed in the browser today (see section 1); a template must not change that behavior |
 | Restaurant brand | The diner sees the restaurant's brand, not Siamsil's, unless the founder turns "Powered by" on |
 | Money paths | Tests for checkout, retry, decline, expiry and refund all still pass |
