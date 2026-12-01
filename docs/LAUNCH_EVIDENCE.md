@@ -52,7 +52,14 @@ Zogam Cafe order #9 ($15.99) in the Stripe **sandbox**, on staging (`steos-stagi
 | Nov 30, 12:57:16 AM | `refund.created` resent manually. Delivery status **Delivered**, **200 OK**. The response body was **not recorded**, and the effect was not checked. The new code probably was not live yet: the staging Orders page was broken four minutes later (below), so the deploy and the database were out of step | Stripe event deliveries |
 | Nov 30, ~1:01 AM | Staging **Orders** showed "Server error (ref ad4a89d9)" | Staging screenshot |
 | Nov 30 | **Cause (likely):** the deploy had the code from PR #46 but not its migration `0018_guest_arrival.sql`, which adds `orders.arrived_at` and `arrived_note`. Claude reproduced the same failure on a scratch PostgreSQL 16 database: with 0018's columns removed, loading the orders list failed with `column orders.arrived_at does not exist`; with all migrations applied it worked. The staging log for ref `ad4a89d9` was **not checked** | Local reproduction |
-| Nov 30 | The founder ran `npm run db:migrate` against staging. **Orders loads again** | Founder report |
+| Dec 1 | Staging database logs showed `orders.arrived_at` missing. The founder backed up `siamsil`, checked the archive listing, then applied migration files 0016 and 0018 manually under `siamsil_owner` and recorded them in `_migrations`. Orders, Kitchen and Tables loaded afterward. This was not a restore drill or a run of the normal migration command. | Founder terminal output and report |
+
+### Follow-up: staging sandbox, Dec 1, 2026
+
+- The founder resent order #9's existing `refund.updated` event at 1:19:06 PM CST. Stripe showed HTTP 200 and the application returned `{"received":true,"result":"applied"}`. Orders showed #9 as Completed and Refunded.
+- Reports showed two refunded orders totaling $29.89: order #9 ($15.99) and #10 ($13.90). A second resend at 3:55:18 PM CST returned HTTP 200 and `{"received":true,"result":"duplicate"}`; the report still showed two refunds totaling $29.89. This verifies this particular refund-event replay, not the delayed-webhook portion of scenario E.
+- Test order #14 ($12.59, including $1.64 tip) appeared in Kitchen, was accepted and marked completed; Stripe showed authorized then captured and Succeeded, and Reports showed $12.59 for Dec 1. Its uncaptured state before acceptance and the application-fee comparison were not observed, so scenario A remains partial.
+- The running image was identified by image tag `b7e508352fa7bc4e508c24a8395f9491e7f17f0c`; its relationship to a source commit has not been independently verified.
 
 ### Application fee
 
@@ -60,14 +67,14 @@ The first Events list for the platform account showed no `application_fee.refund
 
 ### Not yet recorded (not ticked)
 
-- [ ] Response body of a resend after the migration, showing `"result":"applied"`.
-- [ ] Orders shows #9 as **Completed** with a **Refunded** pill.
-- [ ] Reports (a range including Nov 29) include the $15.99 refund once, with the refund count and total.
-- [ ] A second resend changes nothing (refund count and total the same).
+- [x] Response body of a resend after the migration, showing `"result":"applied"`.
+- [x] Orders shows #9 as **Completed** with a **Refunded** pill.
+- [x] Reports include the $15.99 refund once: two refunds totaling $29.89.
+- [x] A second resend returned `duplicate`; the refund count and total stayed the same.
 - [ ] The application fee on the payment, and whether it was refunded.
 - [ ] The staging commit that was running, and who checked.
 
-Until these are filled in, do not tick the "Cancel after accept" or external-refund items in [LAUNCH_CHECKLIST.md](LAUNCH_CHECKLIST.md), and treat the payment-certification gate in section 6 as open.
+The application-fee treatment and staging commit remain unconfirmed. Do not tick the "Cancel after accept" or external-refund items in [LAUNCH_CHECKLIST.md](LAUNCH_CHECKLIST.md), and treat the payment-certification gate in section 6 as open.
 
 ### Lesson
 
@@ -83,19 +90,19 @@ Status as of 2026-12-01. **0 of 9 are confirmed.** A scenario is confirmed only 
 | B | Declined card, then retry | None | `orders.test.ts`: a failed card marks the order failed; retryable failure; a retried request does not charge twice | Not run |
 | C | Decline by the kitchen releases the hold | None | `orders.test.ts`: declining releases the hold and never captures; `promo-lifecycle.test.ts`: code given back | Not run |
 | D | Order expiry after five minutes (worker running) | None | `orders.test.ts`: releases unanswered orders, refuses a late accept, protects the expiry endpoint | Not run |
-| E | Delayed or repeated webhook | Order #9's refund events were delivered and resent. **The result of a resend after the migration is not recorded** (see above) | `orders.test.ts`: ignores a repeated event, retries an early webhook; the Dashboard-refund test replays an event | **Partial** |
+| E | Delayed or repeated webhook | Order #9 refund event replay returned `applied`, then `duplicate`; refund totals remained unchanged on the second resend. Delayed delivery remains untested. | `orders.test.ts`: ignores a repeated event, retries an early webhook; the Dashboard-refund test replays an event | **Partial** |
 | F | Owner cancels after accept, full refund, fee refunded | None. Order #9 was a refund from the Stripe Dashboard, not an in-app cancel | `orders.test.ts`: cancel refunds in full, reconciles a pending refund, worker reconciles | Not run |
 | G | Failed refund shows "needs attention" and alerts | None | `orders.test.ts`: keeps the order if the refund fails | Not run |
 | H | Promo code on a card order | None | `promo-lifecycle.test.ts` (given back on decline, failure and expiry; kept on accept) | Not run |
 | I | Reports match Stripe (sales, refunds, fees) | None | `pricing-reports.test.ts`: gross captures and refunds, refund attributed to its own period | Not run |
 
-Order of the next runs: the order #9 resend, then D, B, C and F, then the rest. The payment-certification gate in [LAUNCH_CHECKLIST.md](LAUNCH_CHECKLIST.md) section 6 stays open until all nine are confirmed, plus dispute notifications and a reconciliation control.
+Order of the next runs: D, B, C and F, then the rest; review existing evidence before repeating tests. The payment-certification gate in [LAUNCH_CHECKLIST.md](LAUNCH_CHECKLIST.md) section 6 stays open until all nine are confirmed, plus dispute notifications and a reconciliation control.
 
 ## Not done, and who owns it
 
 | Area | Still needed | Owner |
 | --- | --- | --- |
-| Stripe | Run every scenario in [STRIPE_SANDBOX.md](STRIPE_SANDBOX.md) against a real **test** connected account and the real webhook. Nothing here has talked to Stripe. | Founder, with Claude |
+| Stripe | Complete and document every scenario in [STRIPE_SANDBOX.md](STRIPE_SANDBOX.md) against the **test** connected account and staging webhook; partial sandbox evidence is recorded above. | Founder, with Claude |
 | Staging | `/api/health` healthy on `steos-staging.siamsil.org`; `DATABASE_URL` and `DATABASE_OWNER_URL` use different roles; migrations ran in the deploy; worker supervised; `ROBOTS_NOINDEX` set. | Founder |
 | Backups | Scheduled, off-server, retention written down; one real backup file restored using [BACKUP_RESTORE.md](BACKUP_RESTORE.md); restore time noted. | Founder, with Claude |
 | Secrets | `ORDER_TOKEN_SECRET`, `CRON_SECRET` generated and stored; Resend key and domain verified; real sign-in email arrives in Gmail and one other provider. | Founder |
