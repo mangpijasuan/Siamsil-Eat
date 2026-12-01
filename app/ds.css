@@ -743,6 +743,7 @@ body:has(.sidebar) { padding-left: 0 !important; }
 .ds .kds-footer strong { color: var(--brand); }
 .ds .kds-footer-status { display: inline-flex; align-items: center; gap: 6px; }
 .ds .kds-footer-status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--success); }
+.ds .kds-footer-status.connecting::before { background: var(--text-3); }
 .ds .kds-footer-status.offline::before { background: var(--danger); }
 /* On a phone the buttons keep their icons and drop their words, so the title and the Live badge are never squeezed. */
 @media (max-width: 520px) { .ds .kds-bar { gap: 8px; } .ds .kds-identity > img, .ds .kds-identity-fallback { width: 38px; height: 38px; } .ds .kds-identity small, .ds .kds-btn-text { display: none; } }

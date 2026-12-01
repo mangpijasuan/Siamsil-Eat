@@ -83,6 +83,16 @@ describe("the owner's branding API", () => {
     expect((await getBranding(req("GET", null), ctx(""))).status).toBe(401);
   });
 
+  it("returns only the signed-in staff member's restaurant branding", async () => {
+    await asOwner(async (c) => {
+      await c.query("update restaurants set branding = $2 where id = $1", [a.restaurantId, JSON.stringify({ tagline: "Restaurant A" })]);
+      await c.query("update restaurants set branding = $2 where id = $1", [b.restaurantId, JSON.stringify({ tagline: "Restaurant B" })]);
+    });
+    const otherStaffToken = await signIn(b.staffEmail);
+    expect(await (await getBranding(req("GET", staffToken), ctx(""))).json()).toEqual({ tagline: "Restaurant A" });
+    expect(await (await getBranding(req("GET", otherStaffToken), ctx(""))).json()).toEqual({ tagline: "Restaurant B" });
+  });
+
   it("saves the owner's choices and shows them on the public storefront", async () => {
     const res = await save(ownerToken, { color: "#1d4ed8", tagline: "Fresh daily", search: true, featured: ["Test dish"] });
     expect(res.status).toBe(200);

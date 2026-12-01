@@ -249,9 +249,9 @@ export default function Kitchen() {
             <small>{me?.restaurantName || branding.name}</small>
           </span>
         </div>
-        <span className={`badge ${offline ? "badge-danger" : "badge-success"}`} role="status">
-          <span className={`dot ${offline ? "" : "dot-live"}`} />
-          {offline ? "Offline" : "Live"}
+        <span className={`badge ${offline ? "badge-danger" : loaded ? "badge-success" : ""}`} role="status">
+          <span className={`dot ${loaded && !offline ? "dot-live" : ""}`} />
+          {offline ? "Offline" : loaded ? "Live" : "Connecting"}
         </span>
         <Button size="sm" icon={soundOn ? "bell" : "bellOff"} onClick={toggleSound} aria-pressed={soundOn} aria-label={soundOn ? "Sound on" : "Sound off"}>
           <span className="kds-btn-text">{soundOn ? "Sound on" : "Sound off"}</span>
@@ -370,7 +370,7 @@ export default function Kitchen() {
 
         <section className="kds-col kds-col-ready" aria-labelledby="col-ready">
           <div className="kds-col-head">
-            <div><h2 id="col-ready">Ready</h2><p>Waiting for pickup</p></div>
+            <div><h2 id="col-ready">Ready</h2><p>Ready to serve or pick up</p></div>
             <span className="count-pill">{ready.length}</span>
           </div>
           {loaded && ready.length === 0 && <div className="kds-empty">Nothing waiting</div>}
@@ -388,7 +388,7 @@ export default function Kitchen() {
       </div>
       <footer className="kds-footer">
         <span>Powered by <strong>{branding.modules.kitchen}</strong></span>
-        <span className={`kds-footer-status ${offline ? "offline" : ""}`}>{offline ? "Reconnecting" : "Connected"}</span>
+        <span className={`kds-footer-status ${offline ? "offline" : loaded ? "" : "connecting"}`}>{offline ? "Reconnecting" : loaded ? "Connected" : "Connecting"}</span>
       </footer>
     </div>
   );
