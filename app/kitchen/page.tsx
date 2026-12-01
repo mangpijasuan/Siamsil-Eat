@@ -245,8 +245,8 @@ export default function Kitchen() {
             <span className="kds-identity-fallback" aria-hidden="true">{(me?.restaurantName || branding.name).charAt(0).toUpperCase()}</span>
           )}
           <span>
-            <strong>{me?.restaurantName || branding.name}</strong>
-            <small>Main kitchen</small>
+            <h1>Kitchen</h1>
+            <small>{me?.restaurantName || branding.name}</small>
           </span>
         </div>
         <span className={`badge ${offline ? "badge-danger" : "badge-success"}`} role="status">
@@ -388,7 +388,7 @@ export default function Kitchen() {
       </div>
       <footer className="kds-footer">
         <span>Powered by <strong>{branding.modules.kitchen}</strong></span>
-        <span className={`kds-footer-status ${offline ? "offline" : ""}`}>{offline ? "Reconnecting" : "All systems operational"}</span>
+        <span className={`kds-footer-status ${offline ? "offline" : ""}`}>{offline ? "Reconnecting" : "Connected"}</span>
       </footer>
     </div>
   );
