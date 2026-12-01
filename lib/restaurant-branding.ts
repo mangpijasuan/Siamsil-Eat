@@ -22,6 +22,7 @@ const mode = z
 export const restaurantBrandingSchema = z
   .object({
     colors: z.object({ light: mode, dark: mode.optional() }).strict().optional(),
+    template: z.literal("signature").optional(), // absent keeps the current storefront
     // The logo is shown as a white badge in a top bar. Files live in public/brands/.
     logo: z
       .object({
@@ -43,18 +44,7 @@ export type ColorMode = z.infer<typeof mode>;
 
 /** Reads stored branding. Anything invalid means "no custom branding" rather than an error. */
 export function parseBranding(raw: unknown): RestaurantBranding {
-  // A staged Signature deployment may persist this one future field. Discard only the known
-  // value before strict validation so rolling back to this reader preserves merchant branding.
-  // Other unknown fields and invalid templates still fail closed.
-  let compatible = raw ?? {};
-  if (typeof compatible === "object" && compatible !== null && !Array.isArray(compatible)) {
-    const candidate = compatible as Record<string, unknown>;
-    if (candidate.template === "signature") {
-      const { template: _template, ...rest } = candidate;
-      compatible = rest;
-    }
-  }
-  const parsed = restaurantBrandingSchema.safeParse(compatible);
+  const parsed = restaurantBrandingSchema.safeParse(raw ?? {});
   return parsed.success ? parsed.data : {};
 }
 
@@ -153,6 +143,7 @@ const same = (a: string | undefined, b: string) => a !== undefined && a.toLowerC
  */
 export function applyBrandingEdit(current: RestaurantBranding, edit: BrandingEdit): RestaurantBranding {
   const next: RestaurantBranding = {};
+  if (current.template) next.template = current.template;
   if (edit.color) {
     const light = same(current.colors?.light.brand, edit.color) ? current.colors!.light : { brand: edit.color.toLowerCase() };
     const dark = edit.colorDark ? (same(current.colors?.dark?.brand, edit.colorDark) ? current.colors!.dark! : { brand: edit.colorDark.toLowerCase() }) : undefined;
