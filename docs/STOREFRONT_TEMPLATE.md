@@ -8,6 +8,8 @@ The [official registry](design/storefront/REGISTRY.md) defines ST-001 through ST
 
 Today `restaurants.branding` supports validated colors, a locally provisioned logo, tagline, menu search and favorites; the owner-facing editor offers a subset. It is not a ten-template engine, upload system or publishing studio. See [architecture](ARCHITECTURE.md). Preserve Zogam Cafe's existing look and behavior until a separately reviewed migration and opt-in rollout.
 
+The [visual direction and first Signature implementation slice](design/storefront/VISUAL_DIRECTION.md) maps the owner's twelve reference screenshots to the collection and records the work needed for the first implementation PR.
+
 ## Shared commerce and boundaries
 
 Use the existing Next.js multi-tenant application and existing shared menu, availability, modifiers, cart, server-side quoting, order lifecycle, payment and Stripe Connect integrations, platform fee calculation, tax, discounts, refunds, KDS, QR ordering, tracking, customer management, reporting and authentication as applicable. These names describe integration boundaries and the intended platform; they do not assert that every capability (such as full inventory, loyalty or AI) exists today. Future capabilities integrate through the same shared engine; do not duplicate payment or order-processing logic per template. Maintain existing server-side tenant isolation and roles.
