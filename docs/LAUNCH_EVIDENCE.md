@@ -38,6 +38,41 @@ What was actually seen, by whom, on which commit. A box in [LAUNCH_CHECKLIST.md]
 
 **This is a drill on a development database.** It proves the procedure and the script. It does not prove the real server's scheduled backups exist or can be read back.
 
+## Run 2: Stripe Dashboard refund of order #9 on staging, 2026-11-29 to 2026-11-30
+
+Zogam Cafe order #9 ($15.99) in the Stripe **sandbox**, on staging (`steos-staging.siamsil.org`). Seen by the founder in Stripe and the staging app and shown to Claude as screenshots. Test mode only; no live keys were used. Times are CST.
+
+### What was seen
+
+| When | What | Source |
+| --- | --- | --- |
+| Nov 29, 9:24:10 PM | `refund.created`, source **Dashboard**, on the connected account. `refund.updated` followed at 9:24:11 PM. Both were delivered to `steos-staging-connect` and returned **200 OK**. The payment shows **Refunded** in Stripe | Stripe event deliveries |
+| Nov 29, 9:24 PM | These deliveries came from code before PR #59. That code answered 200 and recorded nothing for a refund started in the Dashboard. This is the gap #59 fixes. (Expected from the code; not confirmed in the staging logs) | Code read |
+| Nov 30, 12:55 AM | PR #59 merged | GitHub |
+| Nov 30, 12:57:16 AM | `refund.created` resent manually. Delivery status **Delivered**, **200 OK**. The response body was **not recorded**, and the effect was not checked. The new code probably was not live yet: the staging Orders page was broken four minutes later (below), so the deploy and the database were out of step | Stripe event deliveries |
+| Nov 30, ~1:01 AM | Staging **Orders** showed "Server error (ref ad4a89d9)" | Staging screenshot |
+| Nov 30 | **Cause (likely):** the deploy had the code from PR #46 but not its migration `0018_guest_arrival.sql`, which adds `orders.arrived_at` and `arrived_note`. Claude reproduced the same failure on a scratch PostgreSQL 16 database: with 0018's columns removed, loading the orders list failed with `column orders.arrived_at does not exist`; with all migrations applied it worked. The staging log for ref `ad4a89d9` was **not checked** | Local reproduction |
+| Nov 30 | The founder ran `npm run db:migrate` against staging. **Orders loads again** | Founder report |
+
+### Application fee
+
+The first Events list for the platform account showed no `application_fee.refunded` near 9:24 PM. The only one was at 10:42 PM (USD 0.13), for another order. So the Dashboard refund of #9 **probably did not refund Siamsil's application fee**. This was **not confirmed** on the payment's own page. If it is true, Reports will show the restaurant's net a few cents too high for this order, because Reports assume the fee returns to the restaurant on a refund.
+
+### Not yet recorded (not ticked)
+
+- [ ] Response body of a resend after the migration, showing `"result":"applied"`.
+- [ ] Orders shows #9 as **Completed** with a **Refunded** pill.
+- [ ] Reports (a range including Nov 29) include the $15.99 refund once, with the refund count and total.
+- [ ] A second resend changes nothing (refund count and total the same).
+- [ ] The application fee on the payment, and whether it was refunded.
+- [ ] The staging commit that was running, and who checked.
+
+Until these are filled in, do not tick the "Cancel after accept" or external-refund items in [LAUNCH_CHECKLIST.md](LAUNCH_CHECKLIST.md), and treat the payment-certification gate in section 6 as open.
+
+### Lesson
+
+Migrations must run before the new app takes traffic ([DEPLOYMENT.md](DEPLOYMENT.md), [DEPLOY_COOLIFY.md](DEPLOY_COOLIFY.md)). Here two merged changes (#46 with a migration, and #59) were deployed together and the migration step was missed. A release that adds a migration should say "run migrations first" in its pull request.
+
 ## Not done, and who owns it
 
 | Area | Still needed | Owner |
