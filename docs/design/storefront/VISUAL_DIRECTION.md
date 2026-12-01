@@ -23,6 +23,16 @@ These directions adapt ideas from twelve provided screenshots. They do not promi
 
 Use a clear merchant identity, consistent spacing, readable type, accessible contrast and visible focus, responsive image crops, usable touch targets, meaningful empty/loading/error states, and a clear path to the menu and cart. Designs must work with long names and sparse or absent photos, as well as light and dark modes where supported. Verify visual distinctions at phone, tablet and desktop; no template should be a palette-only clone. Mock claims, invented reviews, menu data, availability or pickup estimates must never appear as real merchant information.
 
+## Phone photo experience
+
+Current baseline on main (source inspection, not a device test): the owner menu editor selects, previews, replaces and removes a food photo. It uses the browser to orient and resize images to a maximum dimension of 1200 pixels and encodes JPEG at quality 0.85 before upload. The server accepts JPEG, PNG or WebP up to 1.5 MB and limits each restaurant to 500 stored images. Browser decoding support, including iPhone HEIC/HEIF, varies and must be tested on actual devices; unsupported formats show an error. Stored uploads are converted images, not preserved originals. Menu image cleanup removes unattached photos. Existing hero selection uses a featured menu photo when available.
+
+Signature must present existing owner photos well at different aspect ratios and provide a graceful no-photo layout. Test portrait, landscape, dim and low-resolution samples on iPhone Safari and Android Chrome; avoid stretching, verify important food remains in frame, and measure loading on mobile connections. Use appropriately sized images, preserve orientation and do not invent or replace merchant photos.
+
+Future merchant workflow: guide image selection and consent to use photos; offer a crop/focal-point control with accessible controls and a reset, plus previews at phone, tablet and desktop sizes. Provide understandable progress, failure and retry states; do not publish unfinished edits. Decide whether original retention is needed and document size, privacy, metadata stripping, limits, and delete behavior before promising it. Plan dedicated hero and logo uploads, image ownership, validation, version retention and orphan-cleanup changes separately from existing menu photos. Keep tenant isolation and confirm that older published and rollback assets cannot be pruned.
+
+Acceptance: real-device evidence for supported phone formats and orientation; large or unsupported files fail helpfully; changes appear only for the correct tenant; published images load quickly; sparse menus remain attractive; and editing or replacing a photo does not change orders, prices or payment settings. Crop, rotation, focal-point editing and cross-device studio previews are planned capabilities, not verified as currently available.
+
 ## First implementation slice — Signature (planned)
 
 After launch priorities permit, prepare a separate small implementation PR based on the current merged code:
@@ -34,4 +44,4 @@ After launch priorities permit, prepare a separate small implementation PR based
 5. Run the repository-required typecheck, test and build, plus targeted visual and ordering regression tests. Exercise modifier selection, quote, cart, checkout and QR without changing production data. Record Stripe sandbox evidence separately; do not infer payment certification from mocks.
 6. Request owner review of screenshots, accessibility results and rollout/rollback instructions. No deployment or activation follows from this plan.
 
-The full configuration studio, asset uploads, publishing history and rollback are separate future work. Do not imply they exist after this first slice. Protect the first commercial launch: kitchen connectivity, the Stripe sandbox and the first paying restaurant remain priorities. PR #42 is out of scope.
+The full configuration studio, dedicated hero and logo uploads, publishing history and rollback are separate future work; existing menu-photo uploads are available as described above. Do not imply they exist after this first slice. Protect the first commercial launch: kitchen connectivity, the Stripe sandbox and the first paying restaurant remain priorities. PR #42 is out of scope.
