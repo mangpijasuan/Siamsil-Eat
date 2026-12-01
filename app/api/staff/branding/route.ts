@@ -4,10 +4,9 @@ import { HttpError, handle, json } from "@/lib/http";
 import { brandingEditSchema } from "@/lib/restaurant-branding";
 import { getBranding, updateBranding } from "@/lib/settings";
 
-// The restaurant's storefront look. Owner-only to read or change: it is edited on the owner's settings screen.
+// The restaurant's public look. Staff can read it for tenant-branded operational screens; only owners can change it.
 export const GET = handle(async (req) => {
   const staff = await requireStaff(req);
-  if (staff.role !== "owner") throw new HttpError(403, "Not allowed for your role");
   return json(await withTenant(staff.restaurantId, (db) => getBranding(db)));
 });
 

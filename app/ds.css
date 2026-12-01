@@ -679,16 +679,21 @@ body:has(.sidebar) { padding-left: 0 !important; }
 .ds .rank-fill { height: 100%; background: var(--series); border-radius: 3px; }
 
 /* kitchen display */
-.ds .kds { min-height: 100dvh; background: var(--bg); color: var(--text); }
-.ds .kds-cols { display: grid; gap: 16px; padding: 16px; align-items: start; }
+.ds .kds { min-height: 100dvh; background: #0f1413; color: var(--text); }
+.ds .kds-cols { display: grid; gap: 12px; padding: 14px; align-items: start; }
 @media (min-width: 900px) {
   .ds .kds-cols { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
-.ds .kds-col-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; padding: 0 2px; }
-.ds .kds-col-head h2 { font-size: 1.05rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-2); }
+.ds .kds-col { min-width: 0; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: #111715; }
+.ds .kds-col-head { display: flex; align-items: center; justify-content: space-between; min-height: 52px; margin: -10px -10px 10px; padding: 8px 12px 8px 15px; border-bottom: 1px solid var(--border); border-radius: var(--radius-lg) var(--radius-lg) 0 0; background: var(--surface); }
+.ds .kds-col-head h2 { font-size: 1rem; letter-spacing: -0.01em; color: var(--text); }
+.ds .kds-col-head p { margin-top: 2px; color: var(--text-3); font-size: 0.75rem; }
+.ds .kds-col-new .kds-col-head { box-shadow: inset 4px 0 0 var(--brand); }
+.ds .kds-col-cooking .kds-col-head { box-shadow: inset 4px 0 0 var(--info); }
+.ds .kds-col-ready .kds-col-head { box-shadow: inset 4px 0 0 var(--success); }
 .ds .count-pill { min-width: 28px; height: 28px; padding: 0 9px; border-radius: 14px; display: grid; place-items: center; background: var(--surface-3); font-weight: 750; font-variant-numeric: tabular-nums; }
 .ds .count-pill.hot { background: var(--brand); color: var(--brand-ink); animation: ring 1.6s infinite; }
-.ds .ticket { container-type: inline-size; position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 16px; margin-bottom: 12px; overflow: hidden; }
+.ds .ticket { container-type: inline-size; position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 10px; overflow: hidden; box-shadow: 0 6px 18px rgb(0 0 0 / 0.16); }
 .ds .ticket::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 6px; background: var(--accent, var(--border-strong)); }
 .ds .ticket-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .ds .ticket-num { font-size: 2rem; font-weight: 800; letter-spacing: -0.03em; line-height: 1; font-variant-numeric: tabular-nums; }
@@ -727,10 +732,20 @@ body:has(.sidebar) { padding-left: 0 !important; }
 .ds .ticket-late { --accent: var(--danger); border-color: var(--danger); }
 
 /* kitchen header bar */
-.ds .kds-bar { position: sticky; top: 60px; z-index: 29; display: flex; align-items: center; gap: 12px; padding: 12px 16px; background: var(--surface); border-bottom: 1px solid var(--border); }
-.ds .kds-bar h1 { font-size: 1.4rem; min-width: 0; }
+.ds .kds-bar { position: sticky; top: 60px; z-index: 29; display: flex; align-items: center; gap: 12px; min-height: 68px; padding: 10px 16px; background: #111715; border-bottom: 1px solid var(--border); }
+.ds .kds-identity { display: flex; align-items: center; gap: 11px; }
+.ds .kds-identity > img { width: 44px; height: 44px; object-fit: contain; padding: 4px; border-radius: 10px; background: #fff; }
+.ds .kds-identity-fallback { width: 42px; height: 42px; display: grid; place-items: center; flex: none; border-radius: 10px; background: var(--brand); color: var(--brand-ink); font-size: 1.2rem; font-weight: 800; }
+.ds .kds-identity > span:last-child { display: grid; min-width: 0; }
+.ds .kds-identity strong { overflow: hidden; color: var(--text); font-size: 1rem; text-overflow: ellipsis; white-space: nowrap; }
+.ds .kds-identity small { margin-top: 2px; color: var(--text-3); font-size: 0.72rem; }
+.ds .kds-footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 42px; padding: 8px 18px; border-top: 1px solid var(--border); background: #111715; color: var(--text-3); font-size: 0.72rem; }
+.ds .kds-footer strong { color: var(--brand); }
+.ds .kds-footer-status { display: inline-flex; align-items: center; gap: 6px; }
+.ds .kds-footer-status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--success); }
+.ds .kds-footer-status.offline::before { background: var(--danger); }
 /* On a phone the buttons keep their icons and drop their words, so the title and the Live badge are never squeezed. */
-@media (max-width: 520px) { .ds .kds-bar { gap: 8px; } .ds .kds-bar h1 { font-size: 1.2rem; } .ds .kds-btn-text { display: none; } }
+@media (max-width: 520px) { .ds .kds-bar { gap: 8px; } .ds .kds-identity > img, .ds .kds-identity-fallback { width: 38px; height: 38px; } .ds .kds-identity small, .ds .kds-btn-text { display: none; } }
 @media (min-width: 960px) {
   .ds .kds-bar { top: 0; }
 }

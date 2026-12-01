@@ -5,6 +5,7 @@ import { Icon } from "../icons";
 import { Alert, Button, StaffTopbar, useMe } from "../ui";
 import { branding, pageTitle } from "@/lib/branding";
 import { clockTime, money } from "@/lib/format";
+import type { RestaurantBranding } from "@/lib/restaurant-branding";
 
 type Line = { name: string; quantity: number; options: { name: string }[]; note: string | null };
 type Order = {
@@ -50,6 +51,7 @@ export default function Kitchen() {
   const [timezone, setTimezone] = useState<string | undefined>(undefined);
   const [actionError, setActionError] = useState<string | null>(null);
   const [soundOn, setSoundOn] = useState(false);
+  const [restaurantBranding, setRestaurantBranding] = useState<RestaurantBranding>({});
   const [now, setNow] = useState(() => Date.now());
   const [prep, setPrep] = useState<Record<string, number>>({});
   const [busy, setBusy] = useState<Record<string, Action | undefined>>({});
@@ -78,12 +80,16 @@ export default function Kitchen() {
 
   useEffect(() => {
     void (async () => {
-      const s = await fetch("/api/staff/settings").catch(() => null);
+      const [s, b] = await Promise.all([
+        fetch("/api/staff/settings").catch(() => null),
+        fetch("/api/staff/branding").catch(() => null),
+      ]);
       if (s?.ok) {
         const settings = (await s.json()) as Settings;
         setAccepting(settings.acceptingOrders);
         setTimezone(settings.timezone);
       } else setSettingsError("Could not load kitchen settings.");
+      if (b?.ok) setRestaurantBranding((await b.json()) as RestaurantBranding);
     })().catch(() => setSettingsError("Could not load kitchen settings."));
   }, []);
 
@@ -226,7 +232,23 @@ export default function Kitchen() {
     <div className="kds">
       <StaffTopbar current="/kitchen" me={me} fixedTheme />
       <div className="kds-bar">
-        <h1 className="grow">Kitchen</h1>
+        <div className="kds-identity grow">
+          {restaurantBranding.logo ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={restaurantBranding.logo.src}
+              width={restaurantBranding.logo.width}
+              height={restaurantBranding.logo.height}
+              alt={restaurantBranding.logo.alt}
+            />
+          ) : (
+            <span className="kds-identity-fallback" aria-hidden="true">{(me?.restaurantName || branding.name).charAt(0).toUpperCase()}</span>
+          )}
+          <span>
+            <strong>{me?.restaurantName || branding.name}</strong>
+            <small>Main kitchen</small>
+          </span>
+        </div>
         <span className={`badge ${offline ? "badge-danger" : "badge-success"}`} role="status">
           <span className={`dot ${offline ? "" : "dot-live"}`} />
           {offline ? "Offline" : "Live"}
@@ -260,9 +282,9 @@ export default function Kitchen() {
       </div>
 
       <div className="kds-cols">
-        <section aria-labelledby="col-new">
+        <section className="kds-col kds-col-new" aria-labelledby="col-new">
           <div className="kds-col-head">
-            <h2 id="col-new">New</h2>
+            <div><h2 id="col-new">New orders</h2><p>Needs attention</p></div>
             <span className={`count-pill ${waiting.length ? "hot" : ""}`}>{waiting.length}</span>
           </div>
           {!loaded && <div className="kds-empty">Loading orders…</div>}
@@ -320,9 +342,9 @@ export default function Kitchen() {
           })}
         </section>
 
-        <section aria-labelledby="col-cooking">
+        <section className="kds-col kds-col-cooking" aria-labelledby="col-cooking">
           <div className="kds-col-head">
-            <h2 id="col-cooking">Cooking</h2>
+            <div><h2 id="col-cooking">Preparing</h2><p>In the kitchen</p></div>
             <span className="count-pill">{cooking.length}</span>
           </div>
           {loaded && cooking.length === 0 && <div className="kds-empty">Nothing cooking</div>}
@@ -346,9 +368,9 @@ export default function Kitchen() {
           })}
         </section>
 
-        <section aria-labelledby="col-ready">
+        <section className="kds-col kds-col-ready" aria-labelledby="col-ready">
           <div className="kds-col-head">
-            <h2 id="col-ready">Ready</h2>
+            <div><h2 id="col-ready">Ready</h2><p>Waiting for pickup</p></div>
             <span className="count-pill">{ready.length}</span>
           </div>
           {loaded && ready.length === 0 && <div className="kds-empty">Nothing waiting</div>}
@@ -364,6 +386,10 @@ export default function Kitchen() {
           ))}
         </section>
       </div>
+      <footer className="kds-footer">
+        <span>Powered by <strong>{branding.modules.kitchen}</strong></span>
+        <span className={`kds-footer-status ${offline ? "offline" : ""}`}>{offline ? "Reconnecting" : "All systems operational"}</span>
+      </footer>
     </div>
   );
 }

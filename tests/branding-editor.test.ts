@@ -76,10 +76,10 @@ describe("the owner's branding API", () => {
     await pool.end();
   });
 
-  it("is owner-only, and needs a sign-in", async () => {
+  it("keeps edits owner-only, lets staff read their restaurant's public look, and needs a sign-in", async () => {
     expect((await save(null, { color: "#1d4ed8" })).status).toBe(401);
     expect((await save(staffToken, { color: "#1d4ed8" })).status).toBe(403);
-    expect((await getBranding(req("GET", staffToken), ctx(""))).status).toBe(403);
+    expect((await getBranding(req("GET", staffToken), ctx(""))).status).toBe(200);
     expect((await getBranding(req("GET", null), ctx(""))).status).toBe(401);
   });
 
