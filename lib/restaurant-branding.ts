@@ -43,7 +43,18 @@ export type ColorMode = z.infer<typeof mode>;
 
 /** Reads stored branding. Anything invalid means "no custom branding" rather than an error. */
 export function parseBranding(raw: unknown): RestaurantBranding {
-  const parsed = restaurantBrandingSchema.safeParse(raw ?? {});
+  // A staged Signature deployment may persist this one future field. Discard only the known
+  // value before strict validation so rolling back to this reader preserves merchant branding.
+  // Other unknown fields and invalid templates still fail closed.
+  let compatible = raw ?? {};
+  if (typeof compatible === "object" && compatible !== null && !Array.isArray(compatible)) {
+    const candidate = compatible as Record<string, unknown>;
+    if (candidate.template === "signature") {
+      const { template: _template, ...rest } = candidate;
+      compatible = rest;
+    }
+  }
+  const parsed = restaurantBrandingSchema.safeParse(compatible);
   return parsed.success ? parsed.data : {};
 }
 
