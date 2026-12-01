@@ -73,6 +73,24 @@ Until these are filled in, do not tick the "Cancel after accept" or external-ref
 
 Migrations must run before the new app takes traffic ([DEPLOYMENT.md](DEPLOYMENT.md), [DEPLOY_COOLIFY.md](DEPLOY_COOLIFY.md)). Here two merged changes (#46 with a migration, and #59) were deployed together and the migration step was missed. A release that adds a migration should say "run migrations first" in its pull request.
 
+## Stripe sandbox scenario tracker (docs/STRIPE_SANDBOX.md, A to I)
+
+Status as of 2026-12-01. **0 of 9 are confirmed.** A scenario is confirmed only when what happened in Stripe and what the app showed agree and are recorded here with dates and payment ids. The "automated tests" column is our own logic tested with the built-in fake provider and simulated events. It shows the code handles the case, but **it is not evidence of Stripe's behavior** and never counts as a pass.
+
+| | Scenario | Real Stripe evidence | Automated tests (fake provider) | Status |
+| --- | --- | --- | --- | --- |
+| A | Successful order, capture, platform fee | Order #9 ($15.99): payment succeeded and later refunded. The authorization step, the capture on accept and the fee stored on the order versus the fee in Stripe are **not recorded** | `orders.test.ts`: saves server prices and a fee snapshot, authorizes, captures on accept; `fees.test.ts` | **Partial** |
+| B | Declined card, then retry | None | `orders.test.ts`: a failed card marks the order failed; retryable failure; a retried request does not charge twice | Not run |
+| C | Decline by the kitchen releases the hold | None | `orders.test.ts`: declining releases the hold and never captures; `promo-lifecycle.test.ts`: code given back | Not run |
+| D | Order expiry after five minutes (worker running) | None | `orders.test.ts`: releases unanswered orders, refuses a late accept, protects the expiry endpoint | Not run |
+| E | Delayed or repeated webhook | Order #9's refund events were delivered and resent. **The result of a resend after the migration is not recorded** (see above) | `orders.test.ts`: ignores a repeated event, retries an early webhook; the Dashboard-refund test replays an event | **Partial** |
+| F | Owner cancels after accept, full refund, fee refunded | None. Order #9 was a refund from the Stripe Dashboard, not an in-app cancel | `orders.test.ts`: cancel refunds in full, reconciles a pending refund, worker reconciles | Not run |
+| G | Failed refund shows "needs attention" and alerts | None | `orders.test.ts`: keeps the order if the refund fails | Not run |
+| H | Promo code on a card order | None | `promo-lifecycle.test.ts` (given back on decline, failure and expiry; kept on accept) | Not run |
+| I | Reports match Stripe (sales, refunds, fees) | None | `pricing-reports.test.ts`: gross captures and refunds, refund attributed to its own period | Not run |
+
+Order of the next runs: the order #9 resend, then D, B, C and F, then the rest. The payment-certification gate in [LAUNCH_CHECKLIST.md](LAUNCH_CHECKLIST.md) section 6 stays open until all nine are confirmed, plus dispute notifications and a reconciliation control.
+
 ## Not done, and who owns it
 
 | Area | Still needed | Owner |
