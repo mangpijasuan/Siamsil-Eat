@@ -86,7 +86,7 @@ Migrations must run before the new app takes traffic ([DEPLOYMENT.md](DEPLOYMENT
 - **Kitchen decline, order #20 ($13.14):** Founder declined the test order. Guest page said the restaurant could not take it and the hold was released. Stripe showed authorization without capture at 8:04 PM and cancellation at 8:05 PM, net $0.00. Founder confirmed the Stripe payment was #20. Exact source commit and payment ID were not recorded.
 - **Cancel after acceptance, order #21 ($13.14):** Kitchen showed Paid online; founder canceled it. Stripe showed a $13.14 capture and full $13.14 refund; Orders showed Cancelled and Refunded, and guest page said refunded in full. Stripe displayed $0.68 processing fees. The application fee for #21 and whether it was refunded were not located after refreshing Collected fees; repeat-cancel behavior was not tested. Payment ID and exact source commit remain unrecorded.
 - **Application fees:** Stripe showed order #10's $0.13 application fee fully refunded, and order #17 had a $0.04 application fee. Neither establishes order #21's fee.
-- **Card decline and retry:** Declined test card displayed a clear error and Kitchen showed no new orders. Separate successful test payments #17 and #19 were observed. Whether the retry was on the same checkout is uncertain; scenario B remains partial.
+- **Card decline and retry, order #22 ($13.14):** On Dec 1 the founder observed a card-declined message and confirmed changing to the successful test card on the same checkout. The guest page showed #22 sent to the kitchen; Kitchen showed one #22 paid after acceptance. Stripe's visible payment list showed one failed and one succeeded $13.14 entry, both described as order #22. The Stripe payment detail for `pi_3Ui3fc33OJaZAj4I1uXAYjeD` shows the failed card ending 0002, authorization, and one $13.14 capture on the same timeline. The founder's screenshot of the connected account's All Payments list showed 1–17 of 17 results with one succeeded entry for #22. The exact deployed source commit remains unrecorded.
 
 ## Stripe sandbox scenario tracker (docs/STRIPE_SANDBOX.md, A to I)
 
@@ -95,7 +95,7 @@ Status as of 2026-12-01. **Scenarios C and D have observed staging evidence abov
 | | Scenario | Real Stripe evidence | Automated tests (fake provider) | Status |
 | --- | --- | --- | --- | --- |
 | A | Successful order, capture, platform fee | Order #9 ($15.99): payment succeeded and later refunded. The authorization step, the capture on accept and the fee stored on the order versus the fee in Stripe are **not recorded** | `orders.test.ts`: saves server prices and a fee snapshot, authorizes, captures on accept; `fees.test.ts` | **Partial** |
-| B | Declined card, then retry | Decline and no kitchen order observed; successful same-checkout retry not confirmed | `orders.test.ts`: a failed card marks the order failed; retryable failure; a retried request does not charge twice | **Partial** |
+| B | Declined card, then retry | Order #22: decline, same-checkout retry and one visible succeeded payment observed; payment ID and capture timeline recorded above; exact source commit unrecorded | `orders.test.ts`: a failed card marks the order failed; retryable failure; a retried request does not charge twice | **Partial** |
 | C | Decline by the kitchen releases the hold | Order #20: customer message and Stripe cancellation without capture observed | `orders.test.ts`: declining releases the hold and never captures; `promo-lifecycle.test.ts`: code given back | **Partial** |
 | D | Order expiry after five minutes (worker running) | Order #15: unanswered order timed out; guest message and Stripe cancellation without capture observed | `orders.test.ts`: releases unanswered orders, refuses a late accept, protects the expiry endpoint | **Partial** |
 | E | Delayed or repeated webhook | Order #9 refund event replay returned `applied`, then `duplicate`; refund totals remained unchanged on the second resend. Delayed delivery remains untested. | `orders.test.ts`: ignores a repeated event, retries an early webhook; the Dashboard-refund test replays an event | **Partial** |
@@ -104,7 +104,7 @@ Status as of 2026-12-01. **Scenarios C and D have observed staging evidence abov
 | H | Promo code on a card order | None | `promo-lifecycle.test.ts` (given back on decline, failure and expiry; kept on accept) | Not run |
 | I | Reports match Stripe (sales, refunds, fees) | None | `pricing-reports.test.ts`: gross captures and refunds, refund attributed to its own period | Not run |
 
-Next: verify same-checkout retry (B), order #21 application-fee treatment and repeat cancellation (F), then remaining scenarios. Record deployed source commit and payment IDs. The payment-certification gate in [LAUNCH_CHECKLIST.md](LAUNCH_CHECKLIST.md) section 6 stays open until all nine are confirmed, plus dispute notifications and a reconciliation control.
+Next: record the deployed source commit; verify order #21 application-fee treatment and repeat cancellation (F), then remaining scenarios. Record deployed source commit and payment IDs. The payment-certification gate in [LAUNCH_CHECKLIST.md](LAUNCH_CHECKLIST.md) section 6 stays open until all nine are confirmed, plus dispute notifications and a reconciliation control.
 
 ## Not done, and who owns it
 
