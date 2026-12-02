@@ -151,6 +151,10 @@ For each one, write down what you did, what you saw in Siamsil and what you saw 
 
 At the end of the session, compare `/reports` for the test period with the Stripe Dashboard: sales, refunds and fees must agree. Stripe has the exact card fees; Siamsil shows an estimate (2.9% + 30 cents), so card fees will differ slightly and that is expected. Sales and refunds must match exactly.
 
+### J. Missed authorization webhook
+
+An authorized card whose webhook never arrives must not stay invisible. Follow part A and part B of [PAYMENT_RECOVERY.md](PAYMENT_RECOVERY.md#testing-it-in-the-stripe-sandbox-test-keys-only): with the webhook disabled, a recent order reaches the kitchen within a few minutes, and an old one has its hold released and shows as Cancelled. Resent events afterwards change nothing.
+
 ### Also try (not in the checklist's list, but cheap now)
 
 - **3D Secure:** pay with `4000 0025 0000 3155` and complete the challenge. The order must still arrive once.

@@ -36,7 +36,7 @@ This guide describes the application with every integration step in place: the a
   | Staff sign-in | `auth_issue_login`, `auth_exchange_login`, `auth_session_staff`, `auth_end_session`, `auth_find_staff` |
   | Public lookups | `public_restaurant_by_slug`, `public_order_by_token`, `public_table_by_token`, `public_image` |
   | Staff names for the table board | `tenant_staff_directory` returns display names only, and only for the current restaurant |
-  | Scheduled and shared work | `orders_past_deadline`, `stripe_refunds_due`, `purge_expired_runtime_data`, `prune_orphan_images`, `remove_unused_menu_image`, `record_order_worker_run`, `order_worker_is_healthy`, `touch_table`, `consume_request_budget` |
+  | Scheduled and shared work | `orders_past_deadline`, `stripe_refunds_due`, `pending_payments_due`, `purge_expired_runtime_data`, `prune_orphan_images`, `remove_unused_menu_image`, `record_order_worker_run`, `order_worker_is_healthy`, `touch_table`, `consume_request_budget` |
 
 - **Roles.** Owners manage the menu and photos, hours and ordering settings, floors and tables, promo codes, pricing and reports, and can cancel an order the kitchen already accepted. Staff run the kitchen, the table board and the till, mark dishes sold out, and can pause or resume ordering. A custom discount at the till is owner-only. Every other setting is owner-only too.
 - **Sign-in.** Staff receive a one-time email link. Opening it displays a confirmation page. Submitting the form exchanges the token for a session and sets an HTTP-only cookie, so an email scanner that opens the link cannot spend it. Login and session tokens are stored as hashes. The confirmation page is rendered by the server under a strict content policy, so it carries its own small stylesheet.
@@ -57,6 +57,8 @@ This guide describes the application with every integration step in place: the a
 ## Orders
 
 An order has a **type** (`pickup`, `dine_in` or `counter`) and a **payment mode** (`online`, or `pay_later` when the restaurant collects payment in person). Its **status** is one of `pending_payment`, `awaiting_acceptance`, `accepted`, `ready`, `completed`, `declined`, `cancelled`, `expired` or `payment_failed`. Money is recorded on a `payments` row, whose method is an online card, cash, the restaurant's own card machine, or other.
+
+If the provider's "card authorized" webhook is lost, the order would wait in `pending_payment` with a card hold nobody knows about. The worker asks the provider about such orders after a short grace period, sends a recent one to the kitchen, and releases the hold on an old one. See [PAYMENT_RECOVERY.md](PAYMENT_RECOVERY.md).
 
 The database enforces the rules that keep the two payment modes apart, so they hold even if application code slips:
 
