@@ -7,6 +7,9 @@ import { z } from "zod";
 
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 
+export const STOREFRONT_TEMPLATES = ["signature", "cafe", "express", "prestige", "heritage", "essential", "harvest", "urban", "hearth", "grand"] as const;
+export const storefrontTemplateSchema = z.enum(STOREFRONT_TEMPLATES);
+
 /** One color mode. Only `brand` is required; the rest are worked out from it when missing. */
 const mode = z
   .object({
@@ -22,6 +25,7 @@ const mode = z
 export const restaurantBrandingSchema = z
   .object({
     colors: z.object({ light: mode, dark: mode.optional() }).strict().optional(),
+    template: storefrontTemplateSchema.optional(), // absent keeps the current storefront
     // The logo is shown as a white badge in a top bar. Files live in public/brands/.
     logo: z
       .object({
@@ -117,6 +121,7 @@ export const brandingEditSchema = z
     tagline: z.string().trim().max(120).nullable(),
     search: z.boolean(),
     featured: z.array(z.string().trim().min(1).max(80)).max(8),
+    template: storefrontTemplateSchema.nullable().optional(),
   })
   .strict();
 
@@ -142,6 +147,8 @@ const same = (a: string | undefined, b: string) => a !== undefined && a.toLowerC
  */
 export function applyBrandingEdit(current: RestaurantBranding, edit: BrandingEdit): RestaurantBranding {
   const next: RestaurantBranding = {};
+  const template = edit.template === undefined ? current.template : edit.template;
+  if (template) next.template = template;
   if (edit.color) {
     const light = same(current.colors?.light.brand, edit.color) ? current.colors!.light : { brand: edit.color.toLowerCase() };
     const dark = edit.colorDark ? (same(current.colors?.dark?.brand, edit.colorDark) ? current.colors!.dark! : { brand: edit.colorDark.toLowerCase() }) : undefined;
