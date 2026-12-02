@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, type CSSProperties, type FormEvent } from "react";
 import { Alert, Button, Skeleton, api } from "../ui";
-import { colorProblem, completeMode, deriveDark, type RestaurantBranding } from "@/lib/restaurant-branding";
+import { colorProblem, completeMode, deriveDark, STOREFRONT_TEMPLATES, type RestaurantBranding } from "@/lib/restaurant-branding";
 
 type Dish = { name: string };
 type MenuCategory = { items: Dish[] };
@@ -26,9 +26,11 @@ export function StorefrontLook({ slug, toast }: { slug: string; toast: (message:
   const [tagline, setTagline] = useState("");
   const [search, setSearch] = useState(false);
   const [featured, setFeatured] = useState<string[]>([]);
+  const [template, setTemplate] = useState<NonNullable<RestaurantBranding["template"]> | "">("");
   const [dishes, setDishes] = useState<string[]>([]);
 
   const fill = (b: RestaurantBranding, available: string[]) => {
+    setTemplate(b.template ?? "");
     setLogo(b.logo);
     setCustom(!!b.colors);
     if (b.colors) {
@@ -83,6 +85,7 @@ export function StorefrontLook({ slug, toast }: { slug: string; toast: (message:
         tagline: tagline.trim() || null,
         search,
         featured,
+        template: template || null,
       },
     });
     setSaving(false);
@@ -109,6 +112,14 @@ export function StorefrontLook({ slug, toast }: { slug: string; toast: (message:
         <>
           {error && <Alert tone="danger">{error}</Alert>}
           {problem && <Alert tone="warning">{problem}</Alert>}
+          <label className="field">
+            <span className="label">Storefront design</span>
+            <select className="input" value={template} onChange={(e) => setTemplate(e.target.value as typeof template)}>
+              <option value="">Current design</option>
+              {STOREFRONT_TEMPLATES.map((name) => <option key={name} value={name}>{name[0].toUpperCase() + name.slice(1)}</option>)}
+            </select>
+            <span className="hint">Choose the presentation for your restaurant's menu.</span>
+          </label>
           <label className="row-between option" style={{ cursor: "pointer" }}>
             <span><span className="strong">Use my own colors</span><span className="subtle" style={{ display: "block" }}>Off means the standard look.</span></span>
             <span className="switch"><input type="checkbox" role="switch" checked={custom} onChange={(e) => setCustom(e.target.checked)} /><span /></span>
