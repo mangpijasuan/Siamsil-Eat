@@ -276,7 +276,7 @@ export default function Storefront({ slug, table }: { slug: string; table?: Tabl
         : { tone: "badge", label: "Closed", detail: "No pickup times are available right now." };
 
   return (
-    <div className={`storefront-v2${hasBranding(brand) ? " rb-store" : ""}`}>
+    <div className={`storefront-v2${hasBranding(brand) ? " rb-store" : ""}${brand.template ? ` storefront-${brand.template}` : ""}`}>
       {css && <style>{css}</style>}
       <div className="rb-top"><div className="container rb-top-inner">
         {brand.logo ? <a href="#rb-menu" className="rb-brand" aria-label={`${restaurant.name} menu`}><img src={brand.logo.src} width={brand.logo.width} height={brand.logo.height} alt={brand.logo.alt} /></a> : <a href="#rb-menu" className="store-v2-wordmark">{restaurant.name}</a>}
