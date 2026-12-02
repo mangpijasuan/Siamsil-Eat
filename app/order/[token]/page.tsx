@@ -231,10 +231,17 @@ export default function OrderPage({ params }: { params: Promise<{ token: string 
             )}
           </>
         )}
-        {look.step < 0 && (
+        {look.step < 0 ? (
           <a className="btn btn-primary" style={{ marginTop: 18 }} href={dineIn ? `/t/${order.table!.qrToken}` : `/r/${order.restaurant.slug}`}>
             <Icon name="arrowLeft" size={18} /> Back to the menu
           </a>
+        ) : (
+          <>
+            <a className="btn" style={{ marginTop: 18 }} href={dineIn ? `/t/${order.table!.qrToken}` : `/r/${order.restaurant.slug}`}>
+              <Icon name="arrowLeft" size={18} /> Back to the menu
+            </a>
+            {live && <p className="subtle" style={{ marginTop: 8 }}>Leaving this page does not affect your order. Use your browser's Back button to return to it.</p>}
+          </>
         )}
       </section>
 

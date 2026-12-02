@@ -18,6 +18,8 @@ test("a guest orders from a table's QR code and pays later; the page follows the
   await page.waitForURL(/\/order\//);
   await expectNoSidewaysScroll(page);
   await expect(page.locator("main")).toContainText(/kitchen/i);
+  // A seated guest goes back to the same table's menu, not to the pickup storefront.
+  await expect(page.getByRole("link", { name: /Back to the menu/ })).toHaveAttribute("href", `/t/${token}`);
 
   const staff = await browser.newContext({ storageState: AUTH.staff, baseURL: testInfo.project.use.baseURL });
   const orders = (await (await staff.request.get("/api/staff/orders")).json()).orders as { id: string; tableLabel: string | null }[];
