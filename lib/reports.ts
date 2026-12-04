@@ -1,5 +1,5 @@
-import { and, eq, gte, inArray, lt, or } from "drizzle-orm";
-import { menuCategories, menuItems, orderItems, orders, payments, restaurants } from "../db/schema";
+import { and, eq, gte, inArray, isNull, lt, or } from "drizzle-orm";
+import { menuCategories, menuItems, orderItems, orders, paymentDisputes, paymentRefunds, payments, restaurants } from "../db/schema";
 import type { Tx } from "./db";
 import { estimateProcessingCents } from "./fees";
 
@@ -29,7 +29,13 @@ export type Report = {
   netEstimateCents: number;
   netSalesCents: number;
   netChargedCents: number;
-  refunds: { count: number; totalCents: number };
+  /**
+   * Refunds made in the period, each counted for what was actually returned: a partial refund for its amount, and
+   * Siamsil's fee only where Stripe gave it back.
+   */
+  refunds: { count: number; totalCents: number; feeRefundedCents: number };
+  /** Customer disputes (chargebacks) of card payments: opened and lost in the period, and still open now. */
+  disputes: { opened: number; openedCents: number; lost: number; lostCents: number; open: number };
   notCompleted: { declined: number; expired: number; paymentFailed: number };
   averageOrderCents: number;
   /** Food sales (before discounts) by menu category, in menu order, including categories with no sales. Items no longer on the menu fall under "Other". */
@@ -69,12 +75,10 @@ export async function buildReport(db: Tx, from: Date, to: Date): Promise<Report>
     .where(or(
       and(gte(orders.createdAt, from), lt(orders.createdAt, to)),
       and(gte(payments.capturedAt, from), lt(payments.capturedAt, to)),
-      and(gte(payments.refundedAt, from), lt(payments.refundedAt, to)),
     ));
 
   const inPeriod = (at: Date | null): at is Date => at !== null && at >= from && at < to;
   const paid = rows.flatMap((row) => inPeriod(row.capturedAt) ? [{ ...row, at: row.capturedAt }] : []);
-  const refunded = rows.flatMap((row) => inPeriod(row.refundedAt) ? [{ ...row, at: row.refundedAt }] : []);
   const created = rows.filter((row) => inPeriod(row.createdAt));
   const sum = (list: typeof rows, pick: (o: (typeof rows)[number]) => number) => list.reduce((s, o) => s + pick(o), 0);
 
@@ -96,7 +100,29 @@ export async function buildReport(db: Tx, from: Date, to: Date): Promise<Report>
   }
   const taxCents = sum(paid, (o) => o.tax);
 
-  const refundedCents = sum(refunded, (o) => o.total);
+  // Refunds come from the ledger, one row per refund. A partial refund returns its share of the order's tax and food.
+  const refunded = await db
+    .select({
+      amount: paymentRefunds.amountCents, fee: paymentRefunds.feeRefundedCents, at: paymentRefunds.refundedAt,
+      total: orders.totalCents, tax: orders.taxCents, subtotal: orders.subtotalCents, discount: orders.discountCents,
+    })
+    .from(paymentRefunds)
+    .innerJoin(orders, eq(orders.id, paymentRefunds.orderId))
+    .where(and(gte(paymentRefunds.refundedAt, from), lt(paymentRefunds.refundedAt, to)));
+  const share = (r: (typeof refunded)[number], cents: number) => (r.total > 0 ? Math.round((cents * r.amount) / r.total) : 0);
+  const refundedCents = refunded.reduce((s, r) => s + r.amount, 0);
+  const feeRefundedCents = refunded.reduce((s, r) => s + r.fee, 0);
+
+  const disputes = await db
+    .select({ amount: paymentDisputes.amountCents, status: paymentDisputes.status, openedAt: paymentDisputes.openedAt, closedAt: paymentDisputes.closedAt })
+    .from(paymentDisputes)
+    .where(or(
+      and(gte(paymentDisputes.openedAt, from), lt(paymentDisputes.openedAt, to)),
+      and(gte(paymentDisputes.closedAt, from), lt(paymentDisputes.closedAt, to)),
+      isNull(paymentDisputes.closedAt),
+    ));
+  const openedDisputes = disputes.filter((d) => inPeriod(d.openedAt));
+  const lostDisputes = disputes.filter((d) => d.status === "lost" && inPeriod(d.closedAt));
   const byDay = new Map<string, { orders: number; grossCents: number; refundCents: number }>();
   function reportDay(at: Date) {
     const key = localDate(at, timezone);
@@ -109,7 +135,7 @@ export async function buildReport(db: Tx, from: Date, to: Date): Promise<Report>
     day.orders += 1;
     day.grossCents += o.total;
   }
-  for (const o of refunded) reportDay(o.at).refundCents += o.total;
+  for (const r of refunded) reportDay(r.at).refundCents += r.amount;
 
   const paidIds = paid.map((o) => o.id);
   const items = paidIds.length
@@ -161,12 +187,21 @@ export async function buildReport(db: Tx, from: Date, to: Date): Promise<Report>
     byMethod,
     byType,
     byCategory: [...byCategory.entries()].map(([name, v]) => ({ name, ...v })).sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name)),
+    // A refund costs the restaurant what it returned, less the tax in it (not income) and any of Siamsil's fee Stripe
+    // gave back. A Dashboard refund that kept the fee costs the restaurant the whole amount.
     netEstimateCents: grossCents - taxCents - platformFeeCents - processingEstimateCents
-      - sum(refunded, (o) => o.total - o.tax - o.fee),
-    // Sales after discounts, less what was refunded.
-    netSalesCents: sum(paid, (o) => o.subtotal - o.discount) - sum(refunded, (o) => o.subtotal - o.discount),
+      - refunded.reduce((s, r) => s + r.amount - share(r, r.tax) - r.fee, 0),
+    // Sales after discounts, less the share of them that was refunded.
+    netSalesCents: sum(paid, (o) => o.subtotal - o.discount) - refunded.reduce((s, r) => s + share(r, r.subtotal - r.discount), 0),
     netChargedCents: grossCents - refundedCents,
-    refunds: { count: refunded.length, totalCents: refundedCents },
+    refunds: { count: refunded.length, totalCents: refundedCents, feeRefundedCents },
+    disputes: {
+      opened: openedDisputes.length,
+      openedCents: openedDisputes.reduce((s, d) => s + d.amount, 0),
+      lost: lostDisputes.length,
+      lostCents: lostDisputes.reduce((s, d) => s + d.amount, 0),
+      open: disputes.filter((d) => d.closedAt === null).length,
+    },
     notCompleted: {
       declined: created.filter((o) => o.status === "declined").length,
       expired: created.filter((o) => o.status === "expired").length,

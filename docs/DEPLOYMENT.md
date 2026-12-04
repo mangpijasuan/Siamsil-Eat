@@ -37,7 +37,7 @@ Existing names are kept as they are because production depends on them; see [REB
 1. Create the two database roles and the database; the app role must not own the tables.
 2. Run `npm run db:migrate` with the owner connection during the deployment window, before the new app takes traffic.
 3. Start the web application and the order worker.
-4. Add the Stripe Connect webhook (`/api/webhooks/stripe`) for `payment_intent.amount_capturable_updated`, `payment_intent.succeeded`, `payment_intent.canceled`, `payment_intent.payment_failed`, `refund.created`, `refund.updated` and `refund.failed`.
+4. Add the Stripe Connect webhook (`/api/webhooks/stripe`) for `payment_intent.amount_capturable_updated`, `payment_intent.succeeded`, `payment_intent.canceled`, `payment_intent.payment_failed`, `refund.created`, `refund.updated`, `refund.failed`, `charge.dispute.created`, `charge.dispute.updated` and `charge.dispute.closed`. Without the dispute events, chargebacks are not recorded or alerted.
 5. Check `GET /api/health`. It tests database access, the worker heartbeat (stale after five minutes) and the client-IP setting, and reports `degraded` when something is wrong. Point an uptime monitor at it.
 
 ## Operations

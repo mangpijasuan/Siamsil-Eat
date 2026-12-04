@@ -23,7 +23,8 @@ type Report = {
   averageOrderCents: number;
   byMethod: Record<"card_online" | "cash" | "card_terminal" | "other", { orders: number; grossCents: number }>;
   byType: Record<"pickup" | "dine_in" | "counter", { orders: number; grossCents: number }>;
-  refunds: { count: number; totalCents: number };
+  refunds: { count: number; totalCents: number; feeRefundedCents: number };
+  disputes: { opened: number; openedCents: number; lost: number; lostCents: number; open: number };
   notCompleted: { declined: number; expired: number; paymentFailed: number };
   days: { date: string; orders: number; grossCents: number; refundCents: number }[];
   topItems: { name: string; quantity: number; salesCents: number }[];
@@ -169,10 +170,22 @@ export default function Reports() {
                         <div className="kv"><span>Dine-in</span><span>{plural(report.byType.dine_in.orders, "order")} · {money(report.byType.dine_in.grossCents)}</span></div>
                       </section>
                     )}
+                    {(report.disputes.opened > 0 || report.disputes.lost > 0 || report.disputes.open > 0) && (
+                      <section className="card" aria-labelledby="disputes">
+                        <h2 id="disputes" style={{ marginBottom: 6 }}>Disputed card payments</h2>
+                        <div className="kv"><span>Opened in this period</span><span>{report.disputes.opened} · {money(report.disputes.openedCents)}</span></div>
+                        <div className="kv"><span>Lost in this period</span><span>{report.disputes.lost} · {money(report.disputes.lostCents)}</span></div>
+                        <div className="kv"><span>Waiting for a response or decision</span><span>{report.disputes.open}</span></div>
+                        <p className="hint" style={{ marginTop: 8 }}>Respond to disputes in your Stripe dashboard before the deadline. Disputed amounts are not taken out of “What you keep”.</p>
+                      </section>
+                    )}
                     {(report.refunds.count > 0 || stopped > 0) && (
                       <section className="card" aria-labelledby="problems">
                         <h2 id="problems" style={{ marginBottom: 6 }}>Orders that didn't complete</h2>
                         <div className="kv"><span>Refunded</span><span>{report.refunds.count} · {money(report.refunds.totalCents)}</span></div>
+                        {report.refunds.count > 0 && (
+                          <div className="kv muted"><span>{feeLabel} returned with refunds</span><span>{money(report.refunds.feeRefundedCents)}</span></div>
+                        )}
                         <div className="kv"><span>Declined</span><span>{report.notCompleted.declined}</span></div>
                         <div className="kv"><span>Timed out</span><span>{report.notCompleted.expired}</span></div>
                         <div className="kv"><span>Card failed</span><span>{report.notCompleted.paymentFailed}</span></div>

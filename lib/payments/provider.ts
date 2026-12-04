@@ -22,12 +22,24 @@ export type RefundInput = {
   attempt: number;
 };
 
+/** A refund made outside Siamsil (in the Stripe Dashboard): its amount and the fee Stripe says was given back. */
+export type OutsideRefund = {
+  attempt: null;
+  amountCents: number;
+  /** Everything refunded so far of Siamsil's fee on this payment, or null when the payment had no fee. */
+  feeRefundedTotalCents: number | null;
+};
+
+/** A customer's dispute (chargeback) of a card payment. */
+export type Dispute = { id: string; amountCents: number; reason: string; status: string; openedAt: Date };
+
 export type PaymentEvent = {
   eventId: string;
-  type: "authorized" | "captured" | "canceled" | "failed" | "refund";
+  type: "authorized" | "captured" | "canceled" | "failed" | "refund" | "dispute";
   occurredAt?: Date;
   retryable?: boolean;
-  refund?: Refund & ({ attempt: number } | { attempt: null; amountCents: number });
+  refund?: Refund & ({ attempt: number } | OutsideRefund);
+  dispute?: Dispute;
   providerPaymentId: string;
   restaurantId: string | null;
   orderId: string | null;
