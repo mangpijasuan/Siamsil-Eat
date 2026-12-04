@@ -6,6 +6,7 @@ import { Icon, type IconName } from "../../icons";
 import { Alert, Button, Skeleton } from "../../ui";
 import { HelpSheet } from "../../t/help";
 import { clockTime, money } from "@/lib/format";
+import { settlePendingCart } from "@/lib/pending-cart";
 
 type Order = {
   restaurant: { name: string; slug: string; timezone: string };
@@ -130,6 +131,10 @@ export default function OrderPage({ params }: { params: Promise<{ token: string 
       if (res?.ok) {
         next = await res.json();
         setOrder(next);
+        // Finish a checkout that left for the bank's card check: empty the cart once the order is placed.
+        try {
+          settlePendingCart(localStorage, token, next!.status);
+        } catch {}
       }
       // Stop polling once nothing more can happen to the order. A refund in progress can, and so can an unpaid pay-later bill.
       if (!next || shouldKeepPolling(next)) timer = setTimeout(poll, 5000);

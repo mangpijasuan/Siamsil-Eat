@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../../icons";
 import { Alert, Button } from "../../ui";
 import { money } from "@/lib/format";
+import { forgetPendingCart } from "@/lib/pending-cart";
 
 export type CheckoutLine = { itemId: string; quantity: number; optionIds: string[]; note: string };
 type Started = {
@@ -27,11 +28,13 @@ export default function Checkout(props: {
   totalCents: number;
   canOrder: boolean;
   onClearCart: () => void;
+  /** Called just before the card form may send the browser to the bank (3D Secure), so the order page can clear the cart. */
+  onCardRedirect?: (orderToken: string) => void;
   promoCode?: string;
   /** Set for guests at a table: name and phone are optional, and they can pay now or later. */
   table?: CheckoutTable;
 }) {
-  const { slug, lines, pickup, tipCents, totalCents, canOrder, onClearCart, table, promoCode } = props;
+  const { slug, lines, pickup, tipCents, totalCents, canOrder, onClearCart, onCardRedirect, table, promoCode } = props;
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [touched, setTouched] = useState(false);
@@ -111,7 +114,11 @@ export default function Checkout(props: {
   // while rendering, so the page change happens exactly once.
   const goTo = started && !started.payment ? `/order/${started.orderToken}` : null;
   useEffect(() => {
-    if (goTo) window.location.assign(goTo);
+    if (!goTo) return;
+    // The order is placed, so the cart is done with: otherwise "Order more" would start from the same dishes.
+    onClearCart();
+    window.location.assign(goTo);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [goTo]);
   if (goTo) {
     return (
@@ -134,7 +141,7 @@ export default function Checkout(props: {
         {started.payment.provider === "fake" ? (
           <FakePay token={started.orderToken} total={started.order.totalCents} onDone={onClearCart} />
         ) : (
-          <StripePay started={started} onDone={onClearCart} />
+          <StripePay started={started} onDone={onClearCart} onRedirect={() => onCardRedirect?.(started.orderToken)} />
         )}
         <Button variant="ghost" size="sm" onClick={() => setStarted(null)}>
           Edit details
@@ -201,7 +208,7 @@ function FakePay({ token, total, onDone }: { token: string; total: number; onDon
   );
 }
 
-function StripePay({ started, onDone }: { started: Started; onDone: () => void }) {
+function StripePay({ started, onDone, onRedirect }: { started: Started; onDone: () => void; onRedirect: () => void }) {
   const pay = started.payment!;
   const stripePromise = useMemo(
     () => (pay.publishableKey ? loadStripe(pay.publishableKey, pay.connectedAccountId ? { stripeAccount: pay.connectedAccountId } : undefined) : null),
@@ -210,12 +217,12 @@ function StripePay({ started, onDone }: { started: Started; onDone: () => void }
   if (!stripePromise) return <Alert tone="danger">Card payments are not set up for this restaurant yet.</Alert>;
   return (
     <Elements stripe={stripePromise} options={{ clientSecret: pay.clientSecret, appearance: { theme: "stripe", variables: { colorPrimary: "#c2410c", borderRadius: "12px" } } }}>
-      <StripeForm token={started.orderToken} total={started.order.totalCents} onDone={onDone} />
+      <StripeForm token={started.orderToken} total={started.order.totalCents} onDone={onDone} onRedirect={onRedirect} />
     </Elements>
   );
 }
 
-function StripeForm({ token, total, onDone }: { token: string; total: number; onDone: () => void }) {
+function StripeForm({ token, total, onDone, onRedirect }: { token: string; total: number; onDone: () => void; onRedirect: () => void }) {
   const stripe = useStripe();
   const elements = useElements();
   const [busy, setBusy] = useState(false);
@@ -227,8 +234,13 @@ function StripeForm({ token, total, onDone }: { token: string; total: number; on
     setBusy(true);
     setError(null);
     try {
+      // A bank check can send the browser away inside confirmPayment; the order page then clears the cart if the order goes through.
+      onRedirect();
       const result = await stripe.confirmPayment({ elements, confirmParams: { return_url: `${window.location.origin}/order/${token}` }, redirect: "if_required" });
       if (result.error) {
+        try {
+          forgetPendingCart(localStorage);
+        } catch {}
         setError(result.error.message ?? "Your card was not accepted.");
         return;
       }
