@@ -102,7 +102,7 @@ describe("abandoned card checkouts", () => {
     await releaseAbandonedCheckouts();
     const held = await row(order.id!);
     expect(held.status).toBe("pending_payment");
-    expect(held.expiry_retry_at).not.toBeNull(); // not asked about again every minute
+    expect(new Date(held.expiry_retry_at).getTime()).toBeGreaterThan(Date.now() + 5 * 60_000); // not asked about again every minute
     expect(await uses("LATEHOOK")).toBe(1);
     const due = (await pool.query("select order_id from checkouts_abandoned($1, 100)", [ABANDONED_CHECKOUT_MINUTES])).rows.map((r) => r.order_id);
     expect(due).not.toContain(order.id);
@@ -135,9 +135,13 @@ describe("abandoned card checkouts", () => {
     await expect(releaseAbandonedCheckouts()).resolves.toBeGreaterThanOrEqual(0);
     const failed = await row(order.id!);
     expect(failed.status).toBe("pending_payment");
-    expect(failed.expiry_retry_at).not.toBeNull();
-
+    // Held back for a while, not retried on the next minute's sweep.
+    expect(new Date(failed.expiry_retry_at).getTime()).toBeGreaterThan(Date.now() + 5 * 60_000);
     provider.failRelease = false;
+    await releaseAbandonedCheckouts();
+    expect((await row(order.id!)).status).toBe("pending_payment");
+    expect(provider.calls.filter((c) => c.action === "release")).toEqual([]);
+
     await asOwner((c) => c.query("update orders set expiry_retry_at = now() - interval '1 minute' where id = $1", [order.id]));
     await releaseAbandonedCheckouts();
     expect((await row(order.id!)).status).toBe("abandoned");
