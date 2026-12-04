@@ -37,7 +37,9 @@ create policy tenant_isolation on payment_refunds
 grant select, insert on payment_refunds to __APP_ROLE__;
 revoke update, delete on payment_refunds from __APP_ROLE__;
 
--- Every refund already recorded becomes a row. Siamsil's own card refunds return the fee (refund_application_fee), and
+-- Every refund already recorded in payments becomes a row. This covers only refunds that set payments.refunded_at:
+-- a partial refund made in the Stripe Dashboard before this migration was dropped then and is not here. Finding those
+-- means listing refunds from Stripe. Siamsil's own card refunds return the fee (refund_application_fee), and
 -- refunds before this migration were reported as returning it, so the fee is carried over as it was reported.
 insert into payment_refunds (restaurant_id, order_id, payment_id, provider_refund_id, amount_cents, fee_refunded_cents, fee_waived_cents, source, refunded_at)
 select p.restaurant_id, p.order_id, p.id,
