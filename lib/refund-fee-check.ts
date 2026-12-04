@@ -22,8 +22,11 @@ export async function checkRefundFees(db: Client | PoolClient, lookup: FeeLookup
      join payments p on p.id = f.payment_id
      join orders o on o.id = f.order_id
      join restaurants r on r.id = f.restaurant_id
-     where p.provider = 'stripe' and ($1 or f.source = 'stripe_dashboard')
+     where p.provider = 'stripe'
      group by r.name, o.number, p.provider_payment_id, o.provider_account_id, r.stripe_account_id
+     -- Stripe reports the fee refunded across all of a payment's refunds, so every ledger row of the payment is summed;
+     -- without allSources, only payments with a Dashboard refund are checked.
+     having $1 or bool_or(f.source = 'stripe_dashboard')
      order by r.name, o.number`,
     [options.allSources ?? false],
   );

@@ -33,10 +33,15 @@ beforeAll(async () => {
   await refundedPayment(2, "pi_kept", 40, "stripe_dashboard", null);
   await refundedPayment(3, "pi_broken", 40, "stripe_dashboard", "acct_1");
   await refundedPayment(4, "pi_own", 40, "siamsil", "acct_1");
+  // One payment refunded in part in the Dashboard (fee kept) and then the rest by Siamsil (fee returned).
+  await refundedPayment(5, "pi_mixed", 0, "stripe_dashboard", "acct_1");
+  await asOwner((c) => c.query(
+    "insert into payment_refunds (restaurant_id, order_id, payment_id, provider_refund_id, amount_cents, fee_refunded_cents, source, refunded_at) select restaurant_id, order_id, payment_id, 're_pi_mixed_2', 100, 40, 'siamsil', now() from payment_refunds where provider_refund_id = 're_pi_mixed'",
+  ));
 });
 afterAll(() => deleteFixture(a));
 
-const stripe: Record<string, number | null> = { pi_match: 40, pi_kept: 0, pi_own: 40 };
+const stripe: Record<string, number | null> = { pi_match: 40, pi_kept: 0, pi_own: 40, pi_mixed: 40 };
 const asked: { paymentIntentId: string; accountId: string | null }[] = [];
 const lookup: FeeLookup = async (input) => {
   asked.push(input);
@@ -49,7 +54,8 @@ describe("checking old refunds against Stripe", () => {
   it("reports Dashboard refunds that kept the fee and ones it could not check, and changes nothing", async () => {
     const before = await asOwner((c) => c.query("select fee_refunded_cents from payment_refunds where restaurant_id = $1 order by provider_refund_id", [a.restaurantId]));
     const result = await asOwner((c) => checkRefundFees(c, lookup));
-    expect(mine(result.matched).map((r) => r.paymentIntentId)).toEqual(["pi_match"]);
+    // A payment with Dashboard and Siamsil refunds is compared on its whole fee refund, as Stripe reports it.
+    expect(mine(result.matched).map((r) => r.paymentIntentId)).toEqual(["pi_match", "pi_mixed"]);
     expect(mine(result.differs)).toEqual([{ restaurant: name, orderNumber: 2, paymentIntentId: "pi_kept", recordedCents: 40, stripeCents: 0 }]);
     expect(mine(result.failed)).toEqual([expect.objectContaining({ paymentIntentId: "pi_broken", error: "No such payment_intent" })]);
     // Siamsil's own refunds are left out unless asked for; the connected account comes from the order or the restaurant.
@@ -61,6 +67,6 @@ describe("checking old refunds against Stripe", () => {
 
   it("checks every Stripe refund with allSources", async () => {
     const result = await asOwner((c) => checkRefundFees(c, lookup, { allSources: true }));
-    expect(mine(result.matched).map((r) => r.paymentIntentId)).toEqual(["pi_match", "pi_own"]);
+    expect(mine(result.matched).map((r) => r.paymentIntentId)).toEqual(["pi_match", "pi_own", "pi_mixed"]);
   });
 });

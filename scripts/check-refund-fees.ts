@@ -4,7 +4,7 @@ import { checkRefundFees } from "../lib/refund-fee-check";
 
 // Read only: compares the Siamsil fee recorded as refunded with what Stripe reports, for refunds made in the Stripe
 // Dashboard (or every Stripe refund with --all). It changes nothing in the database or in Stripe.
-//   npm run check:refund-fees [-- --all]
+//   npm run check:refund-fees [-- --all] [--verbose]
 
 const url = process.env.DATABASE_OWNER_URL;
 const key = process.env.STRIPE_SECRET_KEY;
@@ -33,6 +33,9 @@ async function main() {
     await client.query("rollback");
     const total = result.matched.length + result.differs.length + result.failed.length;
     console.log(`Checked ${total} refunded payments: ${result.matched.length} match Stripe.\n`);
+    if (process.argv.includes("--verbose")) {
+      for (const r of result.matched) console.log(`MATCHES  ${r.restaurant} #${r.orderNumber} ${r.paymentIntentId}: ${money(r.recordedCents)} fee returned`);
+    }
     for (const r of result.differs) {
       console.log(`DIFFERS  ${r.restaurant} #${r.orderNumber} ${r.paymentIntentId}: recorded ${money(r.recordedCents)} fee returned, Stripe says ${money(r.stripeCents ?? 0)}`);
     }
@@ -40,6 +43,7 @@ async function main() {
     if (result.differs.length) {
       const kept = result.differs.reduce((s, r) => s + r.recordedCents - (r.stripeCents ?? 0), 0);
       console.log(`\nDifference (recorded minus Stripe): ${money(kept)}. Nothing was changed.`);
+      console.log("A refund made in Stripe while this ran can show as a difference until its webhook is recorded: run the check again to confirm.");
     }
   } finally {
     await client.end();
