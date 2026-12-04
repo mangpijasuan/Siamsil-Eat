@@ -2,16 +2,18 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Alert, Button, Skeleton, StaffTopbar, api, useMe, useToasts } from "../ui";
-import { feeLabel } from "@/lib/branding";
+import { branding, feeLabel } from "@/lib/branding";
 import { money } from "@/lib/format";
 
 type Estimate = { platformFeeCents: number; processingCents: number; monthlyFeeCents: number; restaurantCostCents: number; effectiveRateBps: number };
 type Plan = { key: string; label: string; summary: string; unavailable?: string; estimate: Estimate };
+type PlanRequest = { id: string; plan: string; currentPlan: string; createdAt: string };
 
 export default function Pricing() {
   const me = useMe();
   const [plans, setPlans] = useState<Plan[] | null>(null);
   const [current, setCurrent] = useState("");
+  const [pending, setPending] = useState<PlanRequest | null>(null);
   const [sales, setSales] = useState(10000);
   const [avg, setAvg] = useState(30);
   const [error, setError] = useState<string | null>(null);
@@ -19,10 +21,11 @@ export default function Pricing() {
   const { toast, toasts } = useToasts();
 
   const load = useCallback(async () => {
-    const r = await api<{ plans: Plan[]; current: string }>(`/api/staff/pricing?monthlySalesCents=${Math.round(sales * 100)}&avgOrderCents=${Math.round(avg * 100)}`);
+    const r = await api<{ plans: Plan[]; current: string; pendingRequest: PlanRequest | null }>(`/api/staff/pricing?monthlySalesCents=${Math.round(sales * 100)}&avgOrderCents=${Math.round(avg * 100)}`);
     if (r.ok) {
       setPlans(r.data.plans);
       setCurrent(r.data.current);
+      setPending(r.data.pendingRequest);
       setError(null);
     } else setError(r.status === 403 ? "Only the restaurant owner can see pricing." : r.error);
   }, [sales, avg]);
@@ -32,15 +35,27 @@ export default function Pricing() {
     return () => clearTimeout(t);
   }, [load]);
 
-  async function choose(plan: Plan) {
+  async function request(plan: Plan) {
     setChoosing(plan.key);
-    const r = await api("/api/staff/pricing", { method: "PUT", json: { plan: plan.key } });
+    const r = await api<{ pendingRequest: PlanRequest }>("/api/staff/pricing/request", { method: "POST", json: { plan: plan.key } });
     setChoosing(null);
     if (r.ok) {
-      setCurrent(plan.key);
-      toast(`Switched to ${plan.label}. It applies to new orders only.`);
+      setPending(r.data.pendingRequest);
+      toast(`Requested ${plan.label}. Your plan stays the same until it is approved.`);
     } else toast(r.error, "danger");
   }
+
+  async function withdraw() {
+    setChoosing("withdraw");
+    const r = await api("/api/staff/pricing/request", { method: "DELETE" });
+    setChoosing(null);
+    if (r.ok || r.status === 404) {
+      setPending(null);
+      toast("Request withdrawn.");
+    } else toast(r.error, "danger");
+  }
+
+  const labelOf = (key: string) => plans?.find((p) => p.key === key)?.label ?? key;
 
   const cheapest = plans?.filter((p) => !p.unavailable).reduce<Plan | null>((best, p) => (!best || p.estimate.restaurantCostCents < best.estimate.restaurantCostCents ? p : best), null);
 
@@ -50,7 +65,7 @@ export default function Pricing() {
       <main className="container container-md page stack" style={{ "--gap": "16px" } as React.CSSProperties}>
         <div>
           <h1>Pricing plan</h1>
-          <p className="muted" style={{ marginTop: 6 }}>See what each plan would cost you in a typical month, then choose. Rates are introductory and may change. A change never affects orders already placed.</p>
+          <p className="muted" style={{ marginTop: 6 }}>See what each plan would cost you in a typical month, then request the one you want. {branding.shortName} reviews each request before it applies. Rates are introductory and may change. A change never affects orders already placed.</p>
         </div>
 
         <section className="card" aria-label="Your numbers">
@@ -67,6 +82,11 @@ export default function Pricing() {
         </section>
 
         {error && <Alert tone="danger">{error}</Alert>}
+        {pending && (
+          <Alert tone="info" action={<Button size="sm" loading={choosing === "withdraw"} disabled={choosing !== null} onClick={withdraw}>Withdraw</Button>}>
+            You asked for <strong>{labelOf(pending.plan)}</strong> on {new Date(pending.createdAt).toLocaleDateString()}. Your plan stays the same until it is approved.
+          </Alert>
+        )}
         {!plans && !error && (
           <div className="plans">{Array.from({ length: 4 }).map((_, i) => <div key={i} className="plan"><Skeleton height={20} width="60%" /><Skeleton height={36} width="45%" /><Skeleton height={14} /></div>)}</div>
         )}
@@ -90,8 +110,10 @@ export default function Pricing() {
                     <span className="badge">{p.unavailable}</span>
                   ) : p.key === current ? (
                     <Button block disabled>Current plan</Button>
+                  ) : p.key === pending?.plan ? (
+                    <Button block disabled>Requested</Button>
                   ) : (
-                    <Button block variant="primary" loading={choosing === p.key} disabled={choosing !== null} onClick={() => choose(p)}>Choose this plan</Button>
+                    <Button block variant="primary" loading={choosing === p.key} disabled={choosing !== null} onClick={() => request(p)}>Request this plan</Button>
                   )}
                 </div>
               </article>
