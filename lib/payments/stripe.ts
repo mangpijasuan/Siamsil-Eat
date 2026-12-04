@@ -89,7 +89,12 @@ export class StripeProvider implements PaymentProvider {
     if (event.type === "refund.created" || event.type === "refund.updated" || event.type === "refund.failed") {
       const refund = event.data.object;
       const intentId = typeof refund.payment_intent === "string" ? refund.payment_intent : refund.payment_intent?.id;
-      if (!intentId) return null;
+      // A refund Siamsil cannot use is still returned, without an order, so it raises the unmatched-event alert.
+      const unmatched = (warning: string, fields: Record<string, unknown> = {}): PaymentEvent => {
+        log.warn(warning, { eventId: event.id, ...fields });
+        return { eventId: event.id, type: "refund", occurredAt, providerPaymentId: intentId ?? "", restaurantId: null, orderId: null, account: event.account ?? null };
+      };
+      if (!intentId) return unmatched("stripe.refund_without_payment");
       const base = { eventId: event.id, type: "refund" as const, occurredAt, providerPaymentId: intentId, account: event.account ?? null };
       const attemptMetadata = refund.metadata?.refund_attempt;
       if (attemptMetadata === undefined) {
@@ -100,8 +105,7 @@ export class StripeProvider implements PaymentProvider {
           return null;
         }
         if (!event.account || refund.currency !== "usd" || refund.amount <= 0) {
-          log.warn("stripe.outside_refund_unusable", { eventId: event.id, connected: !!event.account, currency: refund.currency, amount: refund.amount });
-          return null;
+          return unmatched("stripe.outside_refund_unusable", { connected: !!event.account, currency: refund.currency, amount: refund.amount });
         }
         // Dashboard refunds have no order metadata. Read the original direct charge's PaymentIntent, and the platform's
         // application fee on its charge, which says how much of Siamsil's fee was given back (a Dashboard refund keeps
@@ -118,7 +122,7 @@ export class StripeProvider implements PaymentProvider {
         };
       }
       const attempt = Number(attemptMetadata);
-      if (!Number.isSafeInteger(attempt) || attempt < 1) return null;
+      if (!Number.isSafeInteger(attempt) || attempt < 1) return unmatched("stripe.refund_bad_attempt", { attempt: attemptMetadata });
       return {
         ...base,
         restaurantId: refund.metadata?.restaurant_id ?? null,
