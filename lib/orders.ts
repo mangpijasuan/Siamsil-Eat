@@ -371,10 +371,13 @@ export async function applyPaymentEvent(event: PaymentEvent): Promise<"applied" 
       const dispute = event.dispute;
       const outcome = await recordDispute(db, payment, dispute, at);
       const fields = { orderId, restaurantId, disputeId: dispute.id, amountCents: dispute.amountCents, reason: dispute.reason, status: dispute.status };
-      if (outcome === "opened") {
+      // The alert follows the dispute's status, not whether this was its first event: a dispute Stripe first reports
+      // already closed (or closed as a warning) gets a closing alert, never a "respond by the deadline" one.
+      const closed = ["won", "lost", "warning_closed"].includes(dispute.status);
+      if (outcome !== "stale" && closed) {
+        alerts.push([`payment-dispute-closed:${dispute.id}`, `A card payment dispute was closed: ${dispute.status}`, fields]);
+      } else if (outcome === "opened") {
         alerts.push([`payment-dispute:${dispute.id}`, "A customer disputed a card payment. Respond in the Stripe Dashboard before the deadline", fields]);
-      } else if (outcome === "updated" && ["won", "lost"].includes(dispute.status)) {
-        alerts.push([`payment-dispute-closed:${dispute.id}`, `A card payment dispute was ${dispute.status}`, fields]);
       }
     } else if (event.type === "refund" && event.refund) {
       const refund = event.refund;
