@@ -192,6 +192,29 @@ describe("a refund made in the Stripe Dashboard", () => {
     expect(alerts()).toContain("alert.payment-event-unmatched:refund");
     expect(await ledger(o)).toEqual([]);
   });
+
+  it("raises an alert when it cannot be used, but not while it is still pending", async () => {
+    const o = await completedCardOrder();
+    intents.set(o.intent, { orderId: o.id });
+    useStripe();
+    await stripeClient();
+    await deliver("refund.created", outsideRefund(o, "re_pending", 500, "pending"));
+    expect(alerts()).not.toContain("alert.payment-event-unmatched:refund");
+    expect(await deliver("refund.created", { ...outsideRefund(o, "re_eur", 500), currency: "eur" })).toMatchObject({ result: "ignored" });
+    expect(alerts()).toContain("alert.payment-event-unmatched:refund");
+    expect(await ledger(o)).toEqual([]);
+  });
+
+  it("raises an alert when it names no payment, or carries a broken refund attempt", async () => {
+    const o = await completedCardOrder();
+    useStripe();
+    await stripeClient();
+    expect(await deliver("refund.created", { ...outsideRefund(o, "re_nopi", 500), payment_intent: null })).toMatchObject({ result: "ignored" });
+    expect(alerts()).toContain("alert.payment-event-unmatched:refund");
+    vi.mocked(log.error).mockClear();
+    expect(await deliver("refund.updated", { ...outsideRefund(o, "re_bad", 500), metadata: { refund_attempt: "zero" } })).toMatchObject({ result: "ignored" });
+    expect(alerts()).toContain("alert.payment-event-unmatched:refund");
+  });
 });
 
 describe("Siamsil's own refund", () => {
