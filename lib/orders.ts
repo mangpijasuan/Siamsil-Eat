@@ -360,11 +360,18 @@ export async function applyPaymentEvent(event: PaymentEvent): Promise<"applied" 
     );
     if (seen.rows.length === 0) return "duplicate";
 
+    // A refund or dispute whose order, account or payment does not match is money Siamsil cannot place: alert on it.
+    const unmatched = () => {
+      if (event.type === "refund" || event.type === "dispute") {
+        alerts.push([`payment-event-unmatched:${event.type}`, "A Stripe refund or dispute could not be matched to an order", { eventId: event.eventId, type: event.type }]);
+      }
+      return "ignored" as const;
+    };
     const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).for("update");
-    if (!order || (provider.name === "stripe" && event.account !== await paymentAccount(db, order))) return "ignored";
+    if (!order || (provider.name === "stripe" && event.account !== await paymentAccount(db, order))) return unmatched();
     const payment = await loadPayment(db, order.id);
     if (!payment) throw new HttpError(503, "The payment is still being registered. Retry this event.");
-    if (payment.provider !== provider.name || payment.providerPaymentId !== event.providerPaymentId) return "ignored";
+    if (payment.provider !== provider.name || payment.providerPaymentId !== event.providerPaymentId) return unmatched();
 
     const at = event.occurredAt ?? new Date();
     if (event.type === "dispute" && event.dispute) {

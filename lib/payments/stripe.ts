@@ -129,10 +129,13 @@ export class StripeProvider implements PaymentProvider {
 
     if (event.type.startsWith("charge.dispute.")) {
       const dispute = event.data.object as Stripe.Dispute;
-      if (!event.account) {
-        log.warn("stripe.dispute_without_account", { eventId: event.id });
-        return null;
-      }
+      const details = { id: dispute.id, amountCents: dispute.amount, reason: dispute.reason, status: dispute.status, openedAt: new Date(dispute.created * 1000) };
+      // A dispute that cannot be placed is still returned, without an order, so it raises the unmatched-event alert.
+      const unmatched = (warning: string): PaymentEvent => {
+        log.warn(warning, { eventId: event.id });
+        return { eventId: event.id, type: "dispute", occurredAt, providerPaymentId: "", restaurantId: null, orderId: null, account: event.account ?? null, dispute: details };
+      };
+      if (!event.account) return unmatched("stripe.dispute_without_account");
       let intentId = typeof dispute.payment_intent === "string" ? dispute.payment_intent : dispute.payment_intent?.id ?? null;
       if (!intentId) {
         const charge = typeof dispute.charge === "string"
@@ -140,10 +143,7 @@ export class StripeProvider implements PaymentProvider {
           : dispute.charge;
         intentId = typeof charge.payment_intent === "string" ? charge.payment_intent : charge.payment_intent?.id ?? null;
       }
-      if (!intentId) {
-        log.warn("stripe.dispute_without_payment", { eventId: event.id });
-        return null;
-      }
+      if (!intentId) return unmatched("stripe.dispute_without_payment");
       const intent = await this.stripe.paymentIntents.retrieve(intentId, undefined, { stripeAccount: event.account });
       return {
         eventId: event.id,
@@ -153,7 +153,7 @@ export class StripeProvider implements PaymentProvider {
         restaurantId: intent.metadata?.restaurant_id ?? null,
         orderId: intent.metadata?.order_id ?? null,
         account: event.account,
-        dispute: { id: dispute.id, amountCents: dispute.amount, reason: dispute.reason, status: dispute.status, openedAt: new Date(dispute.created * 1000) },
+        dispute: details,
       };
     }
 
