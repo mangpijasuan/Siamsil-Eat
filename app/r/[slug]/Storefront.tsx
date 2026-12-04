@@ -87,9 +87,12 @@ export default function Storefront({ slug, table }: { slug: string; table?: Tabl
   useEffect(() => {
     try {
       const saved = localStorage.getItem(cartKey);
+      // Another restaurant's or table's cart must not carry over to a key with nothing saved.
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      if (saved) setCart(JSON.parse(saved));
-    } catch {}
+      setCart(saved ? JSON.parse(saved) : []);
+    } catch {
+      setCart([]);
+    }
     setLoadedCartKey(cartKey);
   }, [cartKey]);
   useEffect(() => {

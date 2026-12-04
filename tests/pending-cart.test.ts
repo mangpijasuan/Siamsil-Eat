@@ -47,6 +47,27 @@ describe("settlePendingCart", () => {
     expect(s.data.has(PENDING_CART_KEY)).toBe(false);
   });
 
+  it("keeps the cart for an order that ended without going through", () => {
+    for (const status of ["cancelled", "declined", "expired"]) {
+      const s = sent();
+      expect(settlePendingCart(s, "tok", status, NOW)).toBe("kept");
+      expect(s.data.get("cart:cafe")).toBe(cart);
+      expect(s.data.has(lastOrderKey("cafe"))).toBe(false);
+      expect(s.data.has(PENDING_CART_KEY)).toBe(false);
+    }
+  });
+
+  it("keeps the note when a write fails, so the next poll tries again", () => {
+    const s = sent();
+    const setItem = s.setItem;
+    s.setItem = () => { throw new Error("QuotaExceededError"); };
+    expect(() => settlePendingCart(s, "tok", "accepted", NOW)).toThrow();
+    expect(s.data.has(PENDING_CART_KEY)).toBe(true);
+    s.setItem = setItem;
+    expect(settlePendingCart(s, "tok", "accepted", NOW)).toBe("cleared");
+    expect(s.data.get("cart:cafe")).toBe("[]");
+  });
+
   it("leaves a cart the guest changed since the order was sent", () => {
     const s = sent();
     const changed = JSON.stringify([{ itemId: item, quantity: 3, optionIds: [], note: "" }]);

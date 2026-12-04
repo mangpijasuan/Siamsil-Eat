@@ -43,10 +43,15 @@ function read(storage: KeyValue, now: number): PendingCart | null {
 
 export type PendingCartOutcome = "none" | "waiting" | "kept" | "cleared";
 
+/** Statuses of an order that went through. Any other final status (failed, cancelled, declined, expired) keeps the cart. */
+export const PLACED_STATUSES: ReadonlySet<string> = new Set(["awaiting_acceptance", "accepted", "ready", "completed"]);
+
 /**
  * Called by the order status page with the order's current status. While the payment is still being confirmed nothing
- * changes. A failed payment keeps the cart. Any other status means the order was placed: the cart is emptied, unless the
- * guest has changed it since (then it is a new cart and is left alone), and the order is offered under "Order again".
+ * changes. Once the order is placed the cart is emptied, unless the guest has changed it since (then it is a new cart and
+ * is left alone), and the order is offered under "Order again". An order that ended without going through keeps the
+ * cart, so the guest can go back to the menu and try again. The note is removed only after every write has worked, so
+ * a write that fails is tried again on the next poll.
  */
 export function settlePendingCart(storage: KeyValue, token: string, status: string, now = Date.now()): PendingCartOutcome {
   const raw = storage.getItem(PENDING_CART_KEY);
@@ -57,10 +62,13 @@ export function settlePendingCart(storage: KeyValue, token: string, status: stri
   }
   if (pending.token !== token) return "none";
   if (status === "pending_payment") return "waiting";
-  forgetPendingCart(storage);
-  if (status === "payment_failed") return "kept";
+  if (!PLACED_STATUSES.has(status)) {
+    forgetPendingCart(storage);
+    return "kept";
+  }
   if (storage.getItem(pending.cartKey) === pending.cart) storage.setItem(pending.cartKey, "[]");
   const lastOrder = pending.lastOrder ? savedOrderSchema.safeParse(pending.lastOrder) : null;
   if (lastOrder?.success) storage.setItem(lastOrderKey(pending.slug), JSON.stringify(lastOrder.data));
+  forgetPendingCart(storage);
   return "cleared";
 }

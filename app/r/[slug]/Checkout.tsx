@@ -6,12 +6,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../../icons";
 import { Alert, Button } from "../../ui";
 import { money } from "@/lib/format";
-import { forgetPendingCart } from "@/lib/pending-cart";
+import { PLACED_STATUSES, forgetPendingCart } from "@/lib/pending-cart";
 
 export type CheckoutLine = { itemId: string; quantity: number; optionIds: string[]; note: string };
 type Started = {
   orderToken: string;
-  order: { totalCents: number };
+  order: { totalCents: number; status: string };
   payment: { provider: "stripe" | "fake"; clientSecret: string; publishableKey: string | null; connectedAccountId: string | null } | null;
 };
 
@@ -114,9 +114,10 @@ export default function Checkout(props: {
   // while rendering, so the page change happens exactly once.
   const goTo = started && !started.payment ? `/order/${started.orderToken}` : null;
   useEffect(() => {
-    if (!goTo) return;
-    // The order is placed, so the cart is done with: otherwise "Order more" would start from the same dishes.
-    onClearCart();
+    if (!goTo || !started) return;
+    // A placed order is done with the cart: otherwise "Order more" would start from the same dishes. A retry can also
+    // land here for an earlier attempt that failed; that order was not placed, so its cart is kept for another try.
+    if (PLACED_STATUSES.has(started.order.status)) onClearCart();
     window.location.assign(goTo);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [goTo]);
