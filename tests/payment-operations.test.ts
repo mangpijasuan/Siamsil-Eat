@@ -11,6 +11,7 @@ import { POST as checkout } from "../app/api/r/[slug]/checkout/route";
 import { POST as accept } from "../app/api/staff/orders/[id]/accept/route";
 import { POST as decline } from "../app/api/staff/orders/[id]/decline/route";
 import { POST as cancelOrder } from "../app/api/staff/orders/[id]/cancel/route";
+import { POST as markReady } from "../app/api/staff/orders/[id]/ready/route";
 import { PUT as putHours } from "../app/api/staff/hours/route";
 import { asOwner, createFixture, deleteFixture, type Fixture } from "./helpers";
 
@@ -46,9 +47,9 @@ async function startCheckout(key = crypto.randomUUID()) {
 const row = async (id: string) => (await asOwner((c) => c.query(
   `select o.status, o.payment_operation, o.payment_operation_at, p.status as payment_status, p.provider_payment_id, p.refund_status
    from orders o left join payments p on p.order_id = o.id where o.id = $1`, [id]))).rows[0];
-async function paymentEvent(id: string, type: "authorized" | "captured" | "canceled") {
+async function paymentEvent(id: string, type: "authorized" | "captured" | "canceled", eventId = `evt-${crypto.randomUUID()}`) {
   return applyPaymentEvent({
-    eventId: `evt-${crypto.randomUUID()}`, type, providerPaymentId: (await row(id)).provider_payment_id,
+    eventId, type, providerPaymentId: (await row(id)).provider_payment_id,
     restaurantId: a.restaurantId, orderId: id, account: null,
   });
 }
@@ -100,12 +101,13 @@ describe("the payment provider is called with no lock held", () => {
 
   it("when the kitchen accepts: other actions wait their turn and webhooks are asked to retry", async () => {
     const id = await waitingOrder();
+    const deferredEventId = `evt-${crypto.randomUUID()}`;
     let during: Record<string, unknown> = {};
     provider.during = async (action) => {
       if (action !== "capture") return;
       await rowIsUnlocked(id);
       const declined = await decline(staffReq(), idCtx(id));
-      const event = await paymentEvent(id, "captured").catch((error: unknown) => error);
+      const event = await paymentEvent(id, "captured", deferredEventId).catch((error: unknown) => error);
       during = { order: await row(id), declineStatus: declined.status, decline: await declined.json(), event };
     };
     const res = await accept(staffReq({ prepMinutes: 10 }), idCtx(id));
@@ -116,8 +118,8 @@ describe("the payment provider is called with no lock held", () => {
     expect(during.event).toBeInstanceOf(HttpError);
     expect((during.event as HttpError).status).toBe(503);
     expect(await row(id)).toMatchObject({ status: "accepted", payment_status: "captured", payment_operation: null, payment_operation_at: null });
-    // The deferred webhook, retried by the provider later, changes nothing.
-    expect(await paymentEvent(id, "captured")).toBe("applied");
+    // The deferred webhook, retried by the provider later with the same event id, is processed and changes nothing.
+    expect(await paymentEvent(id, "captured", deferredEventId)).toBe("applied");
     expect(await row(id)).toMatchObject({ status: "accepted", payment_status: "captured" });
   });
 
@@ -149,6 +151,19 @@ describe("the payment provider is called with no lock held", () => {
     expect(await res.json()).toMatchObject({ status: "cancelled", refundStatus: "succeeded" });
     expect(checked).toBe(true);
     expect(await row(id)).toMatchObject({ status: "cancelled", payment_status: "refunded", refund_status: "succeeded", payment_operation: null });
+  });
+
+  it("while a refund is in flight, the kitchen cannot move the order along", async () => {
+    const id = await waitingOrder();
+    expect((await accept(staffReq({ prepMinutes: 10 }), idCtx(id))).status).toBe(200);
+    let readyStatus = 0;
+    provider.during = async (action) => {
+      if (action !== "refund") return;
+      readyStatus = (await markReady(staffReq(), idCtx(id))).status;
+    };
+    expect((await cancelOrder(staffReq(), idCtx(id))).status).toBe(200);
+    expect(readyStatus).toBe(409);
+    expect(await row(id)).toMatchObject({ status: "cancelled", refund_status: "succeeded" });
   });
 
   it("when an abandoned checkout is released", async () => {
@@ -190,6 +205,59 @@ describe("a payment step that does not finish", () => {
     await asOwner((c) => c.query("update orders set payment_operation_at = now() - make_interval(secs => $2) where id = $1", [id, PAYMENT_OPERATION_STALE_MS / 1000 + 1]));
     expect((await accept(staffReq(), idCtx(id))).status).toBe(200);
     expect(await row(id)).toMatchObject({ status: "accepted", payment_operation: null });
+  });
+});
+
+describe("a claim taken over while its provider call was in flight", () => {
+  it("is left to the request that took it over", async () => {
+    const id = await waitingOrder();
+    const takenOverAt = new Date(Date.now() + 1000);
+    provider.during = async (action) => {
+      if (action !== "capture") return;
+      // As if this request stalled past the stale limit and another request claimed the step afresh.
+      await asOwner((c) => c.query("update orders set payment_operation_at = $2 where id = $1", [id, takenOverAt]));
+    };
+    const res = await accept(staffReq({ prepMinutes: 10 }), idCtx(id));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ status: "awaiting_acceptance" });
+    const after = await row(id);
+    expect(after).toMatchObject({ status: "awaiting_acceptance", payment_operation: "capture" });
+    expect(new Date(after.payment_operation_at).getTime()).toBe(takenOverAt.getTime());
+  });
+});
+
+describe("a checkout released by the abandoned sweep while its payment was being started", () => {
+  it("gets no payment, and the payment the provider started is released", async () => {
+    let swept = false;
+    provider.during = async (action) => {
+      if (action !== "authorize" || swept) return;
+      swept = true;
+      const pending = await asOwner((c) => c.query("select id from orders where restaurant_id = $1 and status = 'pending_payment' order by created_at desc limit 1", [a.restaurantId]));
+      await asOwner((c) => c.query("update orders set created_at = now() - make_interval(mins => $2) where id = $1", [pending.rows[0].id, ABANDONED_CHECKOUT_MINUTES + 1]));
+      await releaseAbandonedCheckouts();
+    };
+    const order = await startCheckout();
+    expect(order.res.status).toBe(201);
+    expect(order.body.payment).toBeNull();
+    expect(order.body.order.status).toBe("abandoned");
+    const count = await asOwner((c) => c.query("select count(*)::int as n from payments where order_id = $1", [order.id]));
+    expect(count.rows[0].n).toBe(0);
+    expect(provider.calls.filter((c) => c.action === "release")).toHaveLength(1);
+  });
+});
+
+describe("a checkout whose first payment request is refused", () => {
+  it("asks the provider once more before giving up", async () => {
+    let attempts = 0;
+    provider.during = async (action) => {
+      if (action !== "authorize") return;
+      attempts += 1;
+      if (attempts === 1) throw new Error("idempotency key in use");
+    };
+    const order = await startCheckout();
+    expect(order.res.status).toBe(201);
+    expect(attempts).toBe(2);
+    expect(order.body.payment.clientSecret).toBeTruthy();
   });
 });
 

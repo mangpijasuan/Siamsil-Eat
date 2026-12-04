@@ -137,7 +137,10 @@ describe("checkout", () => {
     const [first, second] = await Promise.all([placeOrder(a, slugA, 1, key), placeOrder(a, slugA, 1, key)]);
     expect(first.res.status).toBe(201);
     expect(second.body).toEqual(first.body);
-    expect(provider.calls.filter((call) => call.action === "authorize")).toHaveLength(1);
+    // Both requests may reach the provider (no lock is held while it is called); its idempotency key, the order id,
+    // makes them the same payment.
+    const authorized = new Set(provider.calls.filter((call) => call.action === "authorize").map((call) => call.id));
+    expect(authorized.size).toBe(1);
     await asOwner((c) => c.query("update restaurants set accepting_orders = false where id = $1", [a.restaurantId]));
     try {
       expect((await placeOrder(a, slugA, 1, key)).body).toEqual(first.body);

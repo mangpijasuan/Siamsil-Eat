@@ -68,22 +68,34 @@ function refuseWhileBusy(order: OrderRow) {
   if (paymentOperationInProgress(order)) throw new HttpError(409, "This order's payment is being updated. Try again in a moment.");
 }
 
-async function claimPaymentOperation(db: Tx, orderId: string, operation: PaymentOperation) {
-  await db.update(orders).set({ paymentOperation: operation, paymentOperationAt: new Date() }).where(eq(orders.id, orderId));
+/** One request's claim on an order's payment step: the step and the moment it was claimed. */
+type PaymentClaim = { operation: PaymentOperation; at: Date };
+
+async function claimPaymentOperation(db: Tx, orderId: string, operation: PaymentOperation): Promise<PaymentClaim> {
+  // Stored to the millisecond, so the claim reads back exactly as written.
+  const claim = { operation, at: new Date() };
+  await db.update(orders).set({ paymentOperation: operation, paymentOperationAt: claim.at }).where(eq(orders.id, orderId));
+  return claim;
 }
 
-async function clearPaymentOperation(db: Tx, orderId: string, operation: PaymentOperation) {
+/** True while this claim is still the order's: a stale claim can be taken over by another request. */
+function holdsClaim(order: OrderRow, claim: PaymentClaim): boolean {
+  return order.paymentOperation === claim.operation && order.paymentOperationAt?.getTime() === claim.at.getTime();
+}
+
+/** Clears this claim only, never a newer one another request took over. */
+async function clearPaymentOperation(db: Tx, orderId: string, claim: PaymentClaim) {
   await db.update(orders).set({ paymentOperation: null, paymentOperationAt: null })
-    .where(and(eq(orders.id, orderId), eq(orders.paymentOperation, operation)));
+    .where(and(eq(orders.id, orderId), eq(orders.paymentOperation, claim.operation), eq(orders.paymentOperationAt, claim.at)));
 }
 
 /** Gives up a claimed step after the provider call failed, so the action can be tried again at once. */
-async function abandonPaymentOperation(restaurantId: string, orderId: string, operation: PaymentOperation) {
+async function abandonPaymentOperation(restaurantId: string, orderId: string, claim: PaymentClaim) {
   try {
-    await withTenant(restaurantId, (db) => clearPaymentOperation(db, orderId, operation));
+    await withTenant(restaurantId, (db) => clearPaymentOperation(db, orderId, claim));
   } catch (error) {
     // The claim goes stale by itself, so the order is only held back for a couple of minutes.
-    log.error("payment.operation_clear_failed", { orderId, operation, error });
+    log.error("payment.operation_clear_failed", { orderId, operation: claim.operation, error });
   }
 }
 
@@ -250,33 +262,59 @@ export async function createCheckout(
     const [order] = await db.select().from(orders).where(eq(orders.id, saved.id));
     return { order, payment: await loadPayment(db, order.id), account: await paymentAccount(db, order) };
   });
-  const { order, account } = current;
+  const { account } = current;
+  let { order } = current;
+  let payment: typeof payments.$inferSelect | null = current.payment;
   const token = order.requestFingerprint ? newOrderToken(restaurant.id, order.id) : orderToken(restaurant.id, idempotencyKey);
-  const orderSummary = { number: order.number, status: order.status, totalCents: order.totalCents, pickupAt: order.pickupAt.toISOString() };
-  if (order.status !== "pending_payment") return { orderToken: token, order: orderSummary, payment: null };
+  const summary = (o: OrderRow) => ({ number: o.number, status: o.status, totalCents: o.totalCents, pickupAt: o.pickupAt.toISOString() });
+  if (order.status !== "pending_payment") return { orderToken: token, order: summary(order), payment: null };
 
   const provider = await getProvider();
-  let payment = current.payment;
   if (!payment) {
-    const auth = await provider.createAuthorization({
+    const input = {
       orderId: order.id, restaurantId: restaurant.id, amountCents: order.totalCents, feeCents: order.feeCents,
       connectedAccountId: account, description: `${restaurant.name} order #${order.number}`,
+    };
+    const auth = await provider.createAuthorization(input).catch(async (error: unknown) => {
+      if (error instanceof HttpError) throw error;
+      // A request racing this one with the same key can make Stripe refuse this call while its own is in flight.
+      // Asked again a moment later, Stripe answers with that request's payment.
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      return provider.createAuthorization(input);
     }).catch((error: unknown) => {
       if (error instanceof HttpError) throw error;
       throw new OperationalError("payment-authorization", "We could not start the payment. Please try again.");
     });
-    payment = await withTenant(restaurant.id, async (db) => {
+    const stored = await withTenant(restaurant.id, async (db) => {
+      // The order is locked and read again: the abandoned-checkout sweep may have released it meanwhile, and a payment
+      // must never be attached to an order that is no longer waiting for one.
+      const [fresh] = await db.select().from(orders).where(eq(orders.id, order.id)).for("update");
+      if (fresh.status !== "pending_payment") return { order: fresh, payment: null, attached: false };
       await db.insert(payments).values({
         restaurantId: restaurant.id, orderId: order.id, provider: provider.name, providerPaymentId: auth.providerPaymentId,
         clientSecret: auth.clientSecret, amountCents: order.totalCents, feeCents: order.feeCents,
       }).onConflictDoNothing();
-      return loadPayment(db, order.id);
+      return { order: fresh, payment: await loadPayment(db, order.id), attached: true };
     });
+    order = stored.order;
+    payment = stored.payment;
+    if (!stored.attached) {
+      // The payment the provider just started belongs to no order, so its hold is released (best effort: it was
+      // never shown to the guest, so it cannot be paid).
+      await provider.releaseUnpaid(auth.providerPaymentId, account).catch((error: unknown) =>
+        log.error("checkout.orphan_release_failed", { orderId: order.id, error }));
+      return { orderToken: token, order: summary(order), payment: null };
+    }
     if (!payment) throw new OperationalError("payment-authorization", "We could not start the payment. Please try again.");
   }
   if (payment.provider !== provider.name) throw new HttpError(503, "This order's payment provider is unavailable");
+  // A payment whose secret was cleared can no longer be paid: it was captured, cancelled or released.
+  if (order.status !== "pending_payment" || !payment.clientSecret) {
+    if (order.status === "pending_payment") throw new OperationalError("payment-authorization", "We could not start the payment. Please try again.");
+    return { orderToken: token, order: summary(order), payment: null };
+  }
   return {
-    orderToken: token, order: orderSummary,
+    orderToken: token, order: summary(order),
     payment: { provider: provider.name, clientSecret: payment.clientSecret, ...provider.publicConfig(account) },
   };
 }
@@ -450,7 +488,7 @@ export async function decideOrder(
 ) {
   type Plan =
     | { done: { status: string; refundInPerson: boolean } }
-    | { operation: PaymentOperation; effective: Decision; now: Date; providerPaymentId: string; account: string | null };
+    | { operation: PaymentOperation; claim: PaymentClaim; effective: Decision; now: Date; providerPaymentId: string; account: string | null };
   // First, a short transaction checks the order and, for a card order, claims the provider step.
   const plan = await withTenant(restaurantId, async (db): Promise<Plan> => {
     const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).for("update");
@@ -475,18 +513,18 @@ export async function decideOrder(
 
     if (!payment) return { done: await finishDecision(db, order, null, effective, now, prepMinutes, inPersonRefundReturned) };
     const operation: PaymentOperation = effective === "accept" ? "capture" : "cancel";
-    await claimPaymentOperation(db, order.id, operation);
-    return { operation, effective, now, providerPaymentId: payment.providerPaymentId, account: await paymentAccount(db, order) };
+    const claim = await claimPaymentOperation(db, order.id, operation);
+    return { operation, claim, effective, now, providerPaymentId: payment.providerPaymentId, account: await paymentAccount(db, order) };
   });
   if ("done" in plan) return plan.done;
 
   // Then the provider is called with no transaction open.
-  const provider = await getProvider();
   try {
+    const provider = await getProvider();
     if (plan.operation === "capture") await provider.capture(plan.providerPaymentId, plan.account);
     else await provider.cancel(plan.providerPaymentId, plan.account);
   } catch {
-    await abandonPaymentOperation(restaurantId, orderId, plan.operation);
+    await abandonPaymentOperation(restaurantId, orderId, plan.claim);
     throw plan.operation === "capture"
       ? new OperationalError("payment-capture", "The payment could not be captured. Try again.")
       : new OperationalError("payment-hold-release", "The card hold could not be released. Try again.");
@@ -495,9 +533,10 @@ export async function decideOrder(
   // Finally a second short transaction records what the provider did.
   return withTenant(restaurantId, async (db) => {
     const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).for("update");
-    await clearPaymentOperation(db, orderId, plan.operation);
-    // Nothing else may decide an order while its step is claimed, so this only happens after a claim went stale and
-    // another request finished the decision first. That decision stands.
+    // Nothing else may decide an order while its step is claimed, so the claim is only lost after it went stale and
+    // another request took the step over. That request repeats the same provider call and records the decision.
+    if (!holdsClaim(order, plan.claim)) return { status: order.status, refundInPerson: false };
+    await clearPaymentOperation(db, orderId, plan.claim);
     if (order.status !== "awaiting_acceptance") return { status: order.status, refundInPerson: false };
     return finishDecision(db, order, await loadPayment(db, order.id), plan.effective, plan.now, prepMinutes, inPersonRefundReturned);
   });
@@ -546,6 +585,8 @@ export async function advanceOrder(restaurantId: string, orderId: string, step: 
   return withTenant(restaurantId, async (db) => {
     const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).for("update");
     if (!order) throw new HttpError(404, "Order not found");
+    // A refund in flight is about to cancel this order.
+    refuseWhileBusy(order);
     const allowed: Record<Step, string[]> = { ready: ["accepted"], complete: ["accepted", "ready"] };
     if (!allowed[step].includes(order.status)) throw new HttpError(409, `This order is ${order.status.replaceAll("_", " ")}`);
     const patch = step === "ready"
@@ -561,7 +602,7 @@ export async function cancelAcceptedOrder(
   restaurantId: string, orderId: string, now = new Date(), inPersonRefundReturned = false,
 ) {
   type Result = { status: string; refundStatus: Refund["status"] | null; refundInPerson: boolean };
-  type Plan = { done: Result } | { attempt: number; providerPaymentId: string; account: string | null; feeCents: number };
+  type Plan = { done: Result } | { claim: PaymentClaim; attempt: number; providerPaymentId: string; account: string | null; feeCents: number };
   // First, a short transaction checks the order and, for a card refund, claims the provider step.
   const plan = await withTenant(restaurantId, async (db): Promise<Plan> => {
     const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).for("update");
@@ -588,9 +629,9 @@ export async function cancelAcceptedOrder(
       return { done: { status: "cancelled", refundStatus: null, refundInPerson: !!payment } };
     }
     if (!payment || payment.status !== "captured") throw new HttpError(409, "There is no captured payment to refund");
-    await claimPaymentOperation(db, order.id, "refund");
+    const claim = await claimPaymentOperation(db, order.id, "refund");
     return {
-      attempt: payment.refundAttempt + 1, providerPaymentId: payment.providerPaymentId,
+      claim, attempt: payment.refundAttempt + 1, providerPaymentId: payment.providerPaymentId,
       account: await paymentAccount(db, order), feeCents: payment.feeCents,
     };
   });
@@ -598,23 +639,26 @@ export async function cancelAcceptedOrder(
 
   // Then the provider is called with no transaction open. The attempt number is part of the refund's idempotency key,
   // so repeating this step after a crash asks for the same refund, never a second one.
-  const provider = await getProvider();
   let refund: Refund;
   try {
+    const provider = await getProvider();
     refund = await provider.refund({
       orderId, restaurantId, providerPaymentId: plan.providerPaymentId, connectedAccountId: plan.account,
       feeCents: plan.feeCents, attempt: plan.attempt,
     });
   } catch {
-    await abandonPaymentOperation(restaurantId, orderId, "refund");
+    await abandonPaymentOperation(restaurantId, orderId, plan.claim);
     throw new OperationalError("payment-refund", "The refund could not be started. Try again.");
   }
 
   // Finally a second short transaction records the refund.
   return withTenant(restaurantId, async (db): Promise<Result> => {
     const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).for("update");
-    await clearPaymentOperation(db, orderId, "refund");
     const payment = await loadPayment(db, orderId);
+    // The claim is only lost after it went stale and another request took the refund over. It asks for the same
+    // refund (same attempt, same idempotency key) and records it, so this request reports what is recorded so far.
+    if (!holdsClaim(order, plan.claim)) return { status: order.status, refundStatus: (payment?.refundStatus ?? null) as Result["refundStatus"], refundInPerson: false };
+    await clearPaymentOperation(db, orderId, plan.claim);
     if (payment) await recordRefund(db, order, payment, refund, plan.attempt, now);
     return { status: refund.status === "failed" ? order.status : "cancelled", refundStatus: refund.status, refundInPerson: false };
   });
@@ -664,8 +708,8 @@ export async function releaseAbandonedCheckout(restaurantId: string, orderId: st
     }
     const provider = await getProvider();
     if (payment.provider !== provider.name) throw new Error("This checkout's payment provider is unavailable");
-    await claimPaymentOperation(db, order.id, "release");
-    return { providerPaymentId: payment.providerPaymentId, account: await paymentAccount(db, order) };
+    const claim = await claimPaymentOperation(db, order.id, "release");
+    return { claim, providerPaymentId: payment.providerPaymentId, account: await paymentAccount(db, order) };
   });
   if (!plan) return false;
   if ("released" in plan) return true;
@@ -675,24 +719,27 @@ export async function releaseAbandonedCheckout(restaurantId: string, orderId: st
   try {
     outcome = await (await getProvider()).releaseUnpaid(plan.providerPaymentId, plan.account);
   } catch (error) {
-    await abandonPaymentOperation(restaurantId, orderId, "release");
+    await abandonPaymentOperation(restaurantId, orderId, plan.claim);
     throw error;
   }
 
   // Finally a second short transaction records the outcome.
-  const released = await withTenant(restaurantId, async (db) => {
+  const recorded = await withTenant(restaurantId, async (db) => {
     const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).for("update");
-    await clearPaymentOperation(db, orderId, "release");
-    if (order.status !== "pending_payment") return false;
+    // Lost only after the claim went stale and another sweep took it over; that sweep records the outcome.
+    if (!holdsClaim(order, plan.claim)) return "skipped" as const;
+    await clearPaymentOperation(db, orderId, plan.claim);
+    if (order.status !== "pending_payment") return "skipped" as const;
     if (outcome === "authorized") {
       await db.update(orders).set({ expiryRetryAt: new Date(now.getTime() + RELEASE_RETRY_MINUTES * 60_000) }).where(eq(orders.id, orderId));
-      return false;
+      return "authorized" as const;
     }
     await db.update(payments).set({ status: "canceled", clientSecret: null }).where(eq(payments.orderId, orderId));
     await abandonCheckout(db, order, now);
-    return true;
+    return "released" as const;
   });
-  if (outcome === "authorized") {
+  const released = recorded === "released";
+  if (recorded === "authorized") {
     await alert("checkout-authorized-without-webhook", "A card checkout was paid but its payment webhook has not arrived", { orderId, restaurantId });
   }
   return released;
