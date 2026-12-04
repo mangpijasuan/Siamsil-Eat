@@ -32,8 +32,8 @@ async function main() {
        refunds as (
          select r.restaurant_id,
            sum(r.amount_cents) filter (where r.source <> 'in_person') as card_refunded,
-           sum(r.fee_refunded_cents) filter (where r.source <> 'in_person') as card_fee_refunded,
-           sum(r.fee_refunded_cents) filter (where r.source = 'in_person') as invoice_fee_waived
+           sum(r.fee_refunded_cents) as card_fee_refunded,
+           sum(r.fee_waived_cents) as invoice_fee_waived
          from payment_refunds r, window_bounds w
          where r.refunded_at >= w.since and r.refunded_at < w.until
          group by r.restaurant_id

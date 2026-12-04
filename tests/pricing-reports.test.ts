@@ -134,7 +134,7 @@ describe("sales report", () => {
     expect(r.netSalesCents).toBe(4000);
     const fee = (await snapshot(await lastPaid())).fee_cents;
     expect(r.platformFeeCents).toBe(3 * fee);
-    expect(r.refunds).toEqual({ count: 1, totalCents: 2200, feeRefundedCents: fee });
+    expect(r.refunds).toEqual({ count: 1, totalCents: 2200, feeRefundedCents: fee, feeWaivedCents: 0 });
     expect(r.averageOrderCents).toBe(2200);
     expect(r.topItems[0]).toMatchObject({ name: "Test dish", quantity: 6, salesCents: 6000 });
     expect(r.days.reduce((s: number, d: { orders: number }) => s + d.orders, 0)).toBe(3);

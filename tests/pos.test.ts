@@ -125,11 +125,11 @@ describe("taking payment at the till", () => {
     expect(await state()).toEqual(recorded);
     // The refund is in the ledger once, for the whole payment, and the invoiced fee is waived.
     const ledger = (await asOwner((c) => c.query(
-      "select r.amount_cents, r.fee_refunded_cents, r.source, o.fee_cents, p.amount_cents as paid from payment_refunds r join orders o on o.id = r.order_id join payments p on p.id = r.payment_id where r.order_id = $1",
+      "select r.amount_cents, r.fee_refunded_cents, r.fee_waived_cents, r.source, o.fee_cents, p.amount_cents as paid from payment_refunds r join orders o on o.id = r.order_id join payments p on p.id = r.payment_id where r.order_id = $1",
       [body.id],
     ))).rows;
     expect(ledger).toHaveLength(1);
-    expect(ledger[0]).toMatchObject({ source: "in_person", amount_cents: ledger[0].paid, fee_refunded_cents: ledger[0].fee_cents });
+    expect(ledger[0]).toMatchObject({ source: "in_person", amount_cents: ledger[0].paid, fee_refunded_cents: 0, fee_waived_cents: ledger[0].fee_cents });
   });
 
   it("declines an unpaid order when the request has an empty body, as the kitchen sends it", async () => {

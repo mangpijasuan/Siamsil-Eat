@@ -8,12 +8,12 @@ import type { Dispute } from "./payments/provider";
 
 type PaymentRow = typeof payments.$inferSelect;
 
-/** What has been refunded of a payment so far: the amount and the part of Siamsil's fee. */
+/** What has been refunded of a payment so far: the amount and the part of Siamsil's fee returned or waived. */
 export async function refundedSoFar(db: Tx, paymentId: string): Promise<{ amountCents: number; feeCents: number }> {
   const [row] = await db
     .select({
       amountCents: sql<number>`coalesce(sum(${paymentRefunds.amountCents}), 0)::int`,
-      feeCents: sql<number>`coalesce(sum(${paymentRefunds.feeRefundedCents}), 0)::int`,
+      feeCents: sql<number>`coalesce(sum(${paymentRefunds.feeRefundedCents} + ${paymentRefunds.feeWaivedCents}), 0)::int`,
     })
     .from(paymentRefunds)
     .where(eq(paymentRefunds.paymentId, paymentId));
@@ -27,7 +27,7 @@ export async function refundedSoFar(db: Tx, paymentId: string): Promise<{ amount
 export async function addRefund(
   db: Tx,
   payment: PaymentRow,
-  refund: { providerRefundId: string; amountCents: number; feeRefundedCents: number; source: "siamsil" | "stripe_dashboard" | "in_person"; at: Date },
+  refund: { providerRefundId: string; amountCents: number; feeRefundedCents: number; feeWaivedCents?: number; source: "siamsil" | "stripe_dashboard" | "in_person"; at: Date },
 ): Promise<boolean> {
   if (refund.amountCents <= 0) return false;
   const inserted = await db
@@ -39,6 +39,7 @@ export async function addRefund(
       providerRefundId: refund.providerRefundId,
       amountCents: refund.amountCents,
       feeRefundedCents: Math.max(0, refund.feeRefundedCents),
+      feeWaivedCents: Math.max(0, refund.feeWaivedCents ?? 0),
       source: refund.source,
       refundedAt: refund.at,
     })
@@ -47,13 +48,18 @@ export async function addRefund(
   return inserted.length > 0;
 }
 
-/** Records the rest of a payment as refunded, when it is refunded in full (by Siamsil, or in person). */
+/**
+ * Records the rest of a payment as refunded, when it is refunded in full. Siamsil's own card refund returns the fee
+ * through Stripe; an in-person refund waives the invoiced fee instead, which is kept apart because no money moved.
+ */
 export async function addFullRefund(db: Tx, payment: PaymentRow, providerRefundId: string, feeCents: number, source: "siamsil" | "in_person", at: Date) {
   const so = await refundedSoFar(db, payment.id);
+  const fee = Math.max(0, feeCents - so.feeCents);
   await addRefund(db, payment, {
     providerRefundId,
     amountCents: payment.amountCents - so.amountCents,
-    feeRefundedCents: Math.max(0, feeCents - so.feeCents),
+    feeRefundedCents: source === "in_person" ? 0 : fee,
+    feeWaivedCents: source === "in_person" ? fee : 0,
     source,
     at,
   });
