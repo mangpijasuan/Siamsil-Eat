@@ -24,7 +24,7 @@ flowchart LR
 | Application | Routes, access checks, menu and photo management, pickup and dine-in checkout, the till and promotions, kitchen workflow, and reports | Next.js App Router, React, TypeScript |
 | Data | Restaurants, menus, photos, tables, orders, payment history, sessions, and shared rate limits | PostgreSQL 16, Drizzle, SQL migrations |
 | Payments and email | Connected-account card authorizations, captures and refunds, plus staff sign-in email | Stripe Connect, Resend |
-| Order maintenance | Release unanswered card holds, reconcile pending refunds, remove unattached photos, and purge expired runtime data | Node.js worker or managed scheduler calling a protected route |
+| Order maintenance | Release unanswered card holds and unpaid checkouts, reconcile pending refunds, remove unattached photos, and purge expired runtime data | Node.js worker or managed scheduler calling a protected route |
 
 See the [architecture guide](docs/ARCHITECTURE.md) for the checkout, dine-in and sign-in flows, tenant isolation, reporting, operations, and scaling trade-offs.
 
@@ -105,7 +105,7 @@ In development the sign-in link is printed in the server console instead of bein
 | GET staff/pricing?monthlySalesCents=&avgOrderCents= | owner | Plans, the active one, and each plan's monthly cost estimate |
 | PUT staff/pricing | owner | Choose a plan; applies to new orders only |
 | GET staff/reports/summary?days= | owner | Sales, tax, tips, fees, refunds, top items, by day |
-| POST internal/expire-orders | `CRON_SECRET` | Release orders unanswered after 5 minutes. Call every minute |
+| POST internal/expire-orders | `CRON_SECRET` | Release orders unanswered after 5 minutes and card checkouts unpaid after 30. Call every minute |
 
 ## Decisions made in Sprint 1
 
