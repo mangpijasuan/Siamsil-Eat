@@ -243,6 +243,24 @@ describe("a dispute", () => {
     expect(alerts()).toContain("alert.payment-event-unmatched:dispute");
   });
 
+  it("raises an alert when Stripe gives no PaymentIntent, even through the charge", async () => {
+    const o = await completedCardOrder();
+    useStripe();
+    await stripeClient();
+    vi.spyOn(stripe.charges, "retrieve").mockResolvedValue({ payment_intent: null } as unknown as Stripe.Response<Stripe.Charge>);
+    expect(await deliver("charge.dispute.created", { ...dispute(o, "dp_nopi", "needs_response"), payment_intent: null })).toMatchObject({ result: "ignored" });
+    expect(alerts()).toContain("alert.payment-event-unmatched:dispute");
+  });
+
+  it("raises an alert when the order is found but the payment is not the one disputed", async () => {
+    const o = await completedCardOrder();
+    intents.set("pi_someone_else", { orderId: o.id });
+    useStripe();
+    await stripeClient();
+    expect(await deliver("charge.dispute.created", { ...dispute(o, "dp_other", "needs_response"), payment_intent: "pi_someone_else" })).toMatchObject({ result: "ignored" });
+    expect(alerts()).toContain("alert.payment-event-unmatched:dispute");
+  });
+
   it("finds the payment through the charge when Stripe leaves out the PaymentIntent", async () => {
     const o = await completedCardOrder();
     intents.set(o.intent, { orderId: o.id });
