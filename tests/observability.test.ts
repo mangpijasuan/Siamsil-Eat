@@ -4,6 +4,7 @@ import { POST as sweep } from "../app/api/internal/expire-orders/route";
 import { alert } from "../lib/alerts";
 import { pool } from "../lib/db";
 import { handle, OperationalError } from "../lib/http";
+import { log } from "../lib/log";
 import { clientIdentity } from "../lib/ratelimit";
 import { asOwner } from "./helpers";
 
@@ -94,5 +95,69 @@ describe("operational alerts", () => {
     const response = await route(new Request("http://localhost/api/staff/orders/capture"), {});
     expect(response.status).toBe(502);
     expect(await response.json()).toEqual({ error: "Could not capture payment" });
+  });
+});
+
+describe("error logging", () => {
+  function captureErrors() {
+    vi.stubEnv("LOG_LEVEL", "error");
+    const lines: string[] = [];
+    const spy = vi.spyOn(process.stderr, "write").mockImplementation((chunk: string | Uint8Array) => {
+      lines.push(String(chunk));
+      return true;
+    });
+    return { lines: () => lines.map((line) => JSON.parse(line)), restore: () => spy.mockRestore() };
+  }
+
+  it("logs a database error's code, constraint and stack, but not its message", () => {
+    const captured = captureErrors();
+    try {
+      const error = Object.assign(new Error('duplicate key value violates unique constraint: (phone)=(918-555-0199)'), {
+        code: "23505", constraint: "customers_phone_key", table: "customers", detail: "Key (phone)=(918-555-0199) already exists.",
+      });
+      log.error("test.db_error", { error });
+      const [line] = captured.lines();
+      expect(line.error).toMatchObject({ name: "Error", code: "23505", constraint: "customers_phone_key", table: "customers" });
+      expect(line.error.stack[0]).toMatch(/^at /);
+      expect(JSON.stringify(line)).not.toContain("918-555-0199");
+    } finally {
+      captured.restore();
+    }
+  });
+
+  it("logs a payment provider error's type, code, status and request id, and the error that caused it", () => {
+    const captured = captureErrors();
+    try {
+      class StripeCardError extends Error {
+        type = "StripeCardError"; code = "card_declined"; decline_code = "insufficient_funds"; statusCode = 402; requestId = "req_fixture";
+      }
+      const error = new Error("Could not capture", { cause: new StripeCardError("Card for jane@example.test was declined") });
+      log.error("test.payment_error", { error });
+      const [line] = captured.lines();
+      expect(line.error.cause).toMatchObject({
+        name: "StripeCardError", type: "StripeCardError", code: "card_declined", decline_code: "insufficient_funds", statusCode: 402, requestId: "req_fixture",
+      });
+      expect(JSON.stringify(line)).not.toMatch(/jane@example\.test|Could not capture/);
+    } finally {
+      captured.restore();
+    }
+  });
+
+  it("logs an unexpected route error's code while the alert it sends carries only the error's class", async () => {
+    vi.stubEnv("ALERT_WEBHOOK_URL", "https://alerts.example.test");
+    const send = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 200 }));
+    vi.stubGlobal("fetch", send);
+    const captured = captureErrors();
+    try {
+      const route = handle(async () => { throw Object.assign(new Error("private fixture"), { code: "57014" }); });
+      const response = await route(new Request(`http://localhost/api/staff/test-${crypto.randomUUID()}`), {});
+      expect(response.status).toBe(500);
+      const logged = captured.lines().find((line) => String(line.event).startsWith("alert.unexpected-route-error"));
+      expect(logged.error).toMatchObject({ name: "Error", code: "57014" });
+      const text = JSON.parse(String(send.mock.calls[0][1]?.body)).text;
+      expect(text).not.toMatch(/57014|private fixture|stack/);
+    } finally {
+      captured.restore();
+    }
   });
 });

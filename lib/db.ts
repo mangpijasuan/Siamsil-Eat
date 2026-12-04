@@ -12,7 +12,7 @@ if (!globalForPool.__pool) {
   // An idle connection that drops (database restart, failover, proxy timeout) makes the pool emit "error".
   // Without a listener Node treats it as unhandled and the whole server exits. The pool discards the broken
   // client by itself, so logging is all that is needed.
-  pool.on("error", (error) => log.error("db.pool_error", { code: (error as { code?: string }).code ?? null }));
+  pool.on("error", (error) => log.error("db.pool_error", { error }));
 }
 if (process.env.NODE_ENV !== "production") globalForPool.__pool = pool;
 
