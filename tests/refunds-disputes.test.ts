@@ -296,6 +296,24 @@ describe("a dispute", () => {
 });
 
 describe("refund and dispute records", () => {
+  it("stay closed when an open update from the same second arrives last", async () => {
+    const o = await completedCardOrder();
+    intents.set(o.intent, { orderId: o.id });
+    useStripe();
+    await stripeClient();
+    const now = Math.floor(Date.now() / 1000);
+    await deliver("charge.dispute.created", dispute(o, "dp_tie", "needs_response"), now);
+    await deliver("charge.dispute.closed", dispute(o, "dp_tie", "lost"), now + 5);
+    // Stripe's timestamps are whole seconds: an update from the same second as the closing one, delivered after it.
+    await deliver("charge.dispute.updated", dispute(o, "dp_tie", "under_review"), now + 5);
+    const [row] = (await asOwner((c) => c.query("select status, closed_at from payment_disputes where provider_dispute_id = 'dp_tie'"))).rows;
+    expect(row).toMatchObject({ status: "lost", closed_at: expect.any(Date) });
+    // An open update from the same second still replaces another open state.
+    await deliver("charge.dispute.created", dispute(o, "dp_tie2", "warning_needs_response"), now);
+    await deliver("charge.dispute.updated", dispute(o, "dp_tie2", "warning_under_review"), now);
+    expect((await asOwner((c) => c.query("select status from payment_disputes where provider_dispute_id = 'dp_tie2'"))).rows[0].status).toBe("warning_under_review");
+  });
+
   it("get a closing alert, not an opening one, when Stripe first reports the dispute already closed", async () => {
     const o = await completedCardOrder();
     intents.set(o.intent, { orderId: o.id });

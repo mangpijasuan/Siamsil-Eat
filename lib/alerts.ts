@@ -15,22 +15,31 @@ const TIMEOUT_MS = 5_000;
 const lastOfflineAlert = new Map<string, number>();
 
 export async function alert(key: string, message: string, fields: Fields = {}): Promise<void> {
+  await sendAlert(key, message, fields);
+}
+
+/**
+ * Logs and sends an alert. Returns false only when the alert webhook was tried and failed, so a caller that saved the
+ * alert (lib/alert-outbox.ts) knows to try again. A throttled repeat counts as sent: one message per outage is the aim.
+ */
+export async function sendAlert(key: string, message: string, fields: Fields = {}, options: { throttle?: boolean } = {}): Promise<boolean> {
   log.error(`alert.${key}`, { message, ...fields });
   const url = process.env.ALERT_WEBHOOK_URL;
-  if (!url) return;
+  if (!url) return true;
 
   let send = true;
-  try {
+  // A retry of an alert that failed to send skips the throttle: its first attempt already used up the key's budget.
+  if (options.throttle !== false) try {
     send = await allow(`alert:${key}`, 1, THROTTLE_MS);
   } catch {
     const now = Date.now();
     for (const [event, sentAt] of lastOfflineAlert) {
       if (now - sentAt >= THROTTLE_MS) lastOfflineAlert.delete(event);
     }
-    if (lastOfflineAlert.has(key)) return;
+    if (lastOfflineAlert.has(key)) return true;
     lastOfflineAlert.set(key, now);
   }
-  if (!send) return;
+  if (!send) return true;
 
   try {
     const details = Object.entries(redact(fields))
@@ -45,8 +54,13 @@ export async function alert(key: string, message: string, fields: Fields = {}): 
       signal: AbortSignal.timeout(TIMEOUT_MS),
       redirect: "error",
     });
-    if (!res.ok) log.warn("alert.delivery_failed", { key, status: res.status });
+    if (!res.ok) {
+      log.warn("alert.delivery_failed", { key, status: res.status });
+      return false;
+    }
+    return true;
   } catch (err) {
     log.warn("alert.delivery_failed", { key, error: err });
+    return false;
   }
 }
