@@ -25,7 +25,8 @@ test("the owner requests a plan, sees it pending after a reload, and withdraws i
     await expect(page.getByText(/You asked for/)).toHaveCount(0);
     await expect(simple.getByRole("button", { name: "Request this plan" })).toBeVisible();
   } finally {
-    await page.request.delete("/api/staff/pricing/request");
+    const { pendingRequest } = await (await page.request.get("/api/staff/pricing")).json();
+    if (pendingRequest) await page.request.delete("/api/staff/pricing/request", { data: { id: pendingRequest.id } });
   }
   expect(problems.list()).toEqual([]);
 });

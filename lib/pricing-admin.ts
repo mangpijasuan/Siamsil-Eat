@@ -1,6 +1,8 @@
 import type { Client } from "pg";
 import { PLANS, isPlanKey, type PlanKey } from "./pricing";
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 // The founder's side of pricing plans. Runs over the table-owner connection (DATABASE_OWNER_URL), never inside the
 // app: the database refuses plan and fee changes from the app role. Every change is recorded in pricing_plan_changes
 // by a trigger, with the name given here.
@@ -37,8 +39,10 @@ export async function setPricingPlan(
 
   await client.query("begin");
   try {
+    // An id is matched as an id only, anything else as a slug only, so the lookup can never find two restaurants.
+    const byId = UUID.test(input.restaurant);
     const found = await client.query(
-      "select id, pricing_plan from restaurants where slug = $1 or id::text = $1 for update",
+      `select id, pricing_plan from restaurants where ${byId ? "id = $1::uuid" : "slug = $1"} for update`,
       [input.restaurant],
     );
     if (found.rowCount !== 1) throw new Error(`No restaurant with slug or id ${input.restaurant}`);
@@ -53,17 +57,22 @@ export async function setPricingPlan(
       if (request.rows[0].status !== "pending") throw new Error(`That request is already ${request.rows[0].status}`);
       if (request.rows[0].plan !== input.plan) throw new Error(`That request asked for ${request.rows[0].plan}, not ${input.plan}`);
       await client.query(
-        "update pricing_plan_requests set status = 'approved', decided_at = now(), decided_by = $2 where id = $1",
+        "update pricing_plan_requests set status = 'approved', decided_at = clock_timestamp(), decided_by = $2 where id = $1",
         [input.requestId, by],
       );
     }
+    // Any other request still pending is answered by this change, so it cannot be approved later by mistake.
+    await client.query(
+      "update pricing_plan_requests set status = 'declined', decided_at = clock_timestamp(), decided_by = $2 where restaurant_id = $1 and status = 'pending'",
+      [restaurantId, `${by} (superseded by a direct plan change)`],
+    );
 
     // Read by the trigger that records the change; local to this transaction.
     await client.query("select set_config('app.pricing_changed_by', $1, true), set_config('app.pricing_request_id', $2, true), set_config('app.pricing_note', $3, true)", [
       by, input.requestId ?? "", input.note?.trim().slice(0, 500) ?? "",
     ]);
     await client.query(
-      "update restaurants set pricing_plan = $2, platform_fee_bps = $3, fee_model = $4, pricing_plan_changed_at = now() where id = $1",
+      "update restaurants set pricing_plan = $2, platform_fee_bps = $3, fee_model = $4, pricing_plan_changed_at = clock_timestamp() where id = $1",
       [restaurantId, input.plan, plan.feeBps, plan.model],
     );
     await client.query("commit");
@@ -77,7 +86,7 @@ export async function setPricingPlan(
 /** Declines a pending request. The restaurant keeps its plan. */
 export async function declinePlanRequest(client: Client, requestId: string, by: string): Promise<void> {
   const result = await client.query(
-    "update pricing_plan_requests set status = 'declined', decided_at = now(), decided_by = $2 where id = $1 and status = 'pending'",
+    "update pricing_plan_requests set status = 'declined', decided_at = clock_timestamp(), decided_by = $2 where id = $1 and status = 'pending'",
     [requestId, cleanName(by)],
   );
   if (result.rowCount !== 1) throw new Error("No pending request with that id");

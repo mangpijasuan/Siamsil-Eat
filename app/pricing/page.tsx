@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Button, Skeleton, StaffTopbar, api, useMe, useToasts } from "../ui";
 import { branding, feeLabel } from "@/lib/branding";
 import { money } from "@/lib/format";
@@ -8,12 +8,17 @@ import { money } from "@/lib/format";
 type Estimate = { platformFeeCents: number; processingCents: number; monthlyFeeCents: number; restaurantCostCents: number; effectiveRateBps: number };
 type Plan = { key: string; label: string; summary: string; unavailable?: string; estimate: Estimate };
 type PlanRequest = { id: string; plan: string; currentPlan: string; createdAt: string };
+type Change = { from: string; to: string; changedAt: string };
 
 export default function Pricing() {
   const me = useMe();
   const [plans, setPlans] = useState<Plan[] | null>(null);
   const [current, setCurrent] = useState("");
   const [pending, setPending] = useState<PlanRequest | null>(null);
+  const [history, setHistory] = useState<Change[]>([]);
+  // Each load is numbered and only the newest is applied, so a slow calculator reload cannot undo a request or
+  // withdrawal that finished after it started.
+  const latestLoad = useRef(0);
   const [sales, setSales] = useState(10000);
   const [avg, setAvg] = useState(30);
   const [error, setError] = useState<string | null>(null);
@@ -21,11 +26,14 @@ export default function Pricing() {
   const { toast, toasts } = useToasts();
 
   const load = useCallback(async () => {
-    const r = await api<{ plans: Plan[]; current: string; pendingRequest: PlanRequest | null }>(`/api/staff/pricing?monthlySalesCents=${Math.round(sales * 100)}&avgOrderCents=${Math.round(avg * 100)}`);
+    const id = ++latestLoad.current;
+    const r = await api<{ plans: Plan[]; current: string; pendingRequest: PlanRequest | null; history: Change[] }>(`/api/staff/pricing?monthlySalesCents=${Math.round(sales * 100)}&avgOrderCents=${Math.round(avg * 100)}`);
+    if (id !== latestLoad.current) return;
     if (r.ok) {
       setPlans(r.data.plans);
       setCurrent(r.data.current);
       setPending(r.data.pendingRequest);
+      setHistory(r.data.history);
       setError(null);
     } else setError(r.status === 403 ? "Only the restaurant owner can see pricing." : r.error);
   }, [sales, avg]);
@@ -37,22 +45,29 @@ export default function Pricing() {
 
   async function request(plan: Plan) {
     setChoosing(plan.key);
+    latestLoad.current++; // a load already in flight started before this request
     const r = await api<{ pendingRequest: PlanRequest }>("/api/staff/pricing/request", { method: "POST", json: { plan: plan.key } });
     setChoosing(null);
     if (r.ok) {
       setPending(r.data.pendingRequest);
       toast(`Requested ${plan.label}. Your plan stays the same until it is approved.`);
     } else toast(r.error, "danger");
+    void load();
   }
 
-  async function withdraw() {
+  async function withdraw(request: PlanRequest) {
     setChoosing("withdraw");
-    const r = await api("/api/staff/pricing/request", { method: "DELETE" });
+    latestLoad.current++;
+    const r = await api("/api/staff/pricing/request", { method: "DELETE", json: { id: request.id } });
     setChoosing(null);
-    if (r.ok || r.status === 404) {
+    if (r.ok) {
       setPending(null);
       toast("Request withdrawn.");
+    } else if (r.status === 404) {
+      // Decided by the founder, or replaced from another tab, before this reached the server.
+      toast("That request was already decided or replaced. Showing your plan as it is now.", "danger");
     } else toast(r.error, "danger");
+    void load();
   }
 
   const labelOf = (key: string) => plans?.find((p) => p.key === key)?.label ?? key;
@@ -83,7 +98,7 @@ export default function Pricing() {
 
         {error && <Alert tone="danger">{error}</Alert>}
         {pending && (
-          <Alert tone="info" action={<Button size="sm" loading={choosing === "withdraw"} disabled={choosing !== null} onClick={withdraw}>Withdraw</Button>}>
+          <Alert tone="info" action={<Button size="sm" loading={choosing === "withdraw"} disabled={choosing !== null} onClick={() => withdraw(pending)}>Withdraw</Button>}>
             You asked for <strong>{labelOf(pending.plan)}</strong> on {new Date(pending.createdAt).toLocaleDateString()}. Your plan stays the same until it is approved.
           </Alert>
         )}
@@ -119,6 +134,18 @@ export default function Pricing() {
               </article>
             ))}
           </div>
+        )}
+        {history.length > 0 && (
+          <section className="card" aria-labelledby="plan-history">
+            <h2 id="plan-history">Recent changes</h2>
+            <ul className="stack" style={{ "--gap": "4px", marginTop: 8, paddingLeft: 18 } as React.CSSProperties}>
+              {history.map((c) => (
+                <li key={c.changedAt} className="small">
+                  {new Date(c.changedAt).toLocaleDateString()}: {labelOf(c.from)} → {labelOf(c.to)}
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
         <p className="subtle">Estimates assume online sales only and card fees of 2.9% + 30¢ per order, and ignore tax and tips.</p>
       </main>

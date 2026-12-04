@@ -53,7 +53,8 @@ export const PLANS: Record<PlanKey, Plan> = {
   },
 };
 
-export const isPlanKey = (value: string): value is PlanKey => value in PLANS;
+// Own keys only: "toString" and other inherited names are not plans.
+export const isPlanKey = (value: string): value is PlanKey => Object.hasOwn(PLANS, value);
 
 const halfUp = (n: number, d: number) => Math.floor((n + d / 2) / d);
 

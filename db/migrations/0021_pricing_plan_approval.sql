@@ -23,9 +23,37 @@ alter table pricing_plan_requests enable row level security;
 create policy tenant_isolation on pricing_plan_requests
   using (restaurant_id = nullif(current_setting('app.restaurant_id', true), '')::uuid)
   with check (restaurant_id = nullif(current_setting('app.restaurant_id', true), '')::uuid);
--- The app may ask and withdraw. Rows are never deleted by the app.
+-- The app may ask and withdraw; the guard below holds it to exactly that. Rows are never deleted by the app.
 grant select, insert, update on pricing_plan_requests to __APP_ROLE__;
 revoke delete on pricing_plan_requests from __APP_ROLE__;
+
+-- A role that does not own the table (the app) can only add a pending request and withdraw a pending one. Approving and
+-- declining, and any other change to a request, are left to the founder's command over the owner connection.
+create function pricing_plan_requests_guard() returns trigger
+language plpgsql
+set search_path = pg_catalog, public, pg_temp
+as $$
+begin
+  if pg_has_role(current_user, (select relowner from pg_class where oid = tg_relid), 'member') then
+    return new;
+  end if;
+  if tg_op = 'INSERT' then
+    if new.status <> 'pending' or new.decided_at is not null or new.decided_by is not null then
+      raise exception 'A new pricing plan request must be pending' using errcode = 'insufficient_privilege';
+    end if;
+    return new;
+  end if;
+  if old.status <> 'pending' or new.status <> 'withdrawn'
+     or new.id <> old.id or new.restaurant_id <> old.restaurant_id or new.plan <> old.plan
+     or new.current_plan <> old.current_plan or new.requested_by is distinct from old.requested_by
+     or new.created_at <> old.created_at then
+    raise exception 'A pricing plan request can only be withdrawn here' using errcode = 'insufficient_privilege';
+  end if;
+  return new;
+end;
+$$;
+create trigger pricing_plan_requests_guard before insert or update on pricing_plan_requests
+  for each row execute function pricing_plan_requests_guard();
 
 -- Every change to a restaurant's plan or fee, written by the trigger below whoever made it.
 create table pricing_plan_changes (
@@ -41,7 +69,8 @@ create table pricing_plan_changes (
   changed_by text not null,
   request_id uuid,
   note text,
-  changed_at timestamptz not null default now(),
+  -- The moment of the change, not the start of its transaction, so the history sorts in the order changes happened.
+  changed_at timestamptz not null default clock_timestamp(),
   constraint pricing_plan_changes_request_fk foreign key (request_id, restaurant_id)
     references pricing_plan_requests (id, restaurant_id) on delete set null (request_id)
 );

@@ -104,8 +104,8 @@ In development the sign-in link is printed in the server console instead of bein
 | POST staff/orders/id/cancel | owner | Cancel an accepted order and refund in full, including the Siamsil fee |
 | GET staff/pricing?monthlySalesCents=&avgOrderCents= | owner | Plans, the active one, any pending request, recent plan changes, and each plan's monthly cost estimate |
 | PUT staff/pricing | owner | Refused (403): plans are set by the founder |
-| POST staff/pricing/request | owner | Ask for a plan; nothing changes until the founder approves it |
-| DELETE staff/pricing/request | owner | Withdraw the pending request |
+| POST staff/pricing/request | owner | Ask for a plan (up to 10 a day); nothing changes until the founder approves it |
+| DELETE staff/pricing/request `{id}` | owner | Withdraw that request, only while it is still pending |
 | GET staff/reports/summary?days= | owner | Sales, tax, tips, fees, refunds, top items, by day |
 | POST internal/expire-orders | `CRON_SECRET` | Release orders unanswered after 5 minutes. Call every minute |
 

@@ -12,9 +12,12 @@ export const POST = handle(async (req) => {
   return json({ pendingRequest: await requestPlan(staff.restaurantId, staff.staffUserId, plan) }, 201);
 });
 
-// An owner withdraws the pending request.
+const withdrawBody = z.object({ id: z.string().uuid() });
+
+// An owner withdraws the request they are looking at, by id, so a stale page cannot withdraw a newer request.
 export const DELETE = handle(async (req) => {
   const staff = await requireStaff(req, ["owner"]);
-  await withdrawPlanRequest(staff.restaurantId);
+  const { id } = withdrawBody.parse(await req.json());
+  await withdrawPlanRequest(staff.restaurantId, id);
   return json({ pendingRequest: null });
 });
