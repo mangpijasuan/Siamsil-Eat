@@ -5,8 +5,24 @@ import * as schema from "../db/schema";
 const globalForPool = globalThis as unknown as { __pool?: Pool };
 
 /** Pool for the restricted app role. Row-level security applies to every connection. */
+/** Connections per app instance. Payment provider calls never hold one, so a slow provider cannot use them up. */
+export function poolSize(raw = process.env.DB_POOL_MAX): number {
+  const size = Number(raw ?? 10);
+  return Number.isInteger(size) && size >= 1 && size <= 100 ? size : 10;
+}
+
 export const pool: Pool =
-  globalForPool.__pool ?? new Pool({ connectionString: process.env.DATABASE_URL, max: 10, connectionTimeoutMillis: 2000 });
+  globalForPool.__pool ?? new Pool({
+    connectionString: process.env.DATABASE_URL,
+    max: poolSize(),
+    connectionTimeoutMillis: 2000,
+    // Idle connections are closed after a while, so a database or proxy restart leaves fewer broken ones behind.
+    idleTimeoutMillis: 30_000,
+    // Limits enforced by PostgreSQL itself: no single query, and no transaction left open and idle, can hold a
+    // connection indefinitely. Nothing in the app legitimately runs that long.
+    statement_timeout: 15_000,
+    idle_in_transaction_session_timeout: 30_000,
+  });
 if (process.env.NODE_ENV !== "production") globalForPool.__pool = pool;
 
 export type Tx = NodePgDatabase<typeof schema>;
