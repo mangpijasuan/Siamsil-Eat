@@ -264,6 +264,7 @@ export const paymentRefunds = pgTable("payment_refunds", {
   providerRefundId: text("provider_refund_id").notNull(),
   amountCents: integer("amount_cents").notNull(),
   feeRefundedCents: integer("fee_refunded_cents").notNull().default(0),
+  feeWaivedCents: integer("fee_waived_cents").notNull().default(0),
   source: text("source").notNull(),
   refundedAt: timestamp("refunded_at", { withTimezone: true }).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

@@ -33,7 +33,8 @@ export type Report = {
    * Refunds made in the period, each counted for what was actually returned: a partial refund for its amount, and
    * Siamsil's fee only where Stripe gave it back.
    */
-  refunds: { count: number; totalCents: number; feeRefundedCents: number };
+  /** feeRefundedCents: Siamsil's fee Stripe returned. feeWaivedCents: invoiced fee waived for in-person refunds. */
+  refunds: { count: number; totalCents: number; feeRefundedCents: number; feeWaivedCents: number };
   /** Customer disputes (chargebacks) of card payments: opened and lost in the period, and still open now. */
   disputes: { opened: number; openedCents: number; lost: number; lostCents: number; open: number };
   notCompleted: { declined: number; expired: number; paymentFailed: number };
@@ -103,7 +104,7 @@ export async function buildReport(db: Tx, from: Date, to: Date): Promise<Report>
   // Refunds come from the ledger, one row per refund. A partial refund returns its share of the order's tax and food.
   const refunded = await db
     .select({
-      amount: paymentRefunds.amountCents, fee: paymentRefunds.feeRefundedCents, at: paymentRefunds.refundedAt,
+      amount: paymentRefunds.amountCents, returned: paymentRefunds.feeRefundedCents, waived: paymentRefunds.feeWaivedCents, at: paymentRefunds.refundedAt,
       total: orders.totalCents, tax: orders.taxCents, subtotal: orders.subtotalCents, discount: orders.discountCents,
     })
     .from(paymentRefunds)
@@ -111,7 +112,8 @@ export async function buildReport(db: Tx, from: Date, to: Date): Promise<Report>
     .where(and(gte(paymentRefunds.refundedAt, from), lt(paymentRefunds.refundedAt, to)));
   const share = (r: (typeof refunded)[number], cents: number) => (r.total > 0 ? Math.round((cents * r.amount) / r.total) : 0);
   const refundedCents = refunded.reduce((s, r) => s + r.amount, 0);
-  const feeRefundedCents = refunded.reduce((s, r) => s + r.fee, 0);
+  const feeRefundedCents = refunded.reduce((s, r) => s + r.returned, 0);
+  const feeWaivedCents = refunded.reduce((s, r) => s + r.waived, 0);
 
   const disputes = await db
     .select({ amount: paymentDisputes.amountCents, status: paymentDisputes.status, openedAt: paymentDisputes.openedAt, closedAt: paymentDisputes.closedAt })
@@ -190,13 +192,13 @@ export async function buildReport(db: Tx, from: Date, to: Date): Promise<Report>
     // A refund costs the restaurant what it returned, less the tax in it (not income) and any of Siamsil's fee Stripe
     // gave back. A Dashboard refund that kept the fee costs the restaurant the whole amount.
     netEstimateCents: grossCents - taxCents - platformFeeCents - processingEstimateCents
-      - refunded.reduce((s, r) => s + r.amount - share(r, r.tax) - r.fee, 0)
+      - refunded.reduce((s, r) => s + r.amount - share(r, r.tax) - r.returned - r.waived, 0)
       // A lost dispute is money Stripe took back, counted in the period it closed. An open dispute is not a loss yet.
       - lostDisputes.reduce((s, d) => s + d.amount, 0),
     // Sales after discounts, less the share of them that was refunded.
     netSalesCents: sum(paid, (o) => o.subtotal - o.discount) - refunded.reduce((s, r) => s + share(r, r.subtotal - r.discount), 0),
     netChargedCents: grossCents - refundedCents,
-    refunds: { count: refunded.length, totalCents: refundedCents, feeRefundedCents },
+    refunds: { count: refunded.length, totalCents: refundedCents, feeRefundedCents, feeWaivedCents },
     disputes: {
       opened: openedDisputes.length,
       openedCents: openedDisputes.reduce((s, d) => s + d.amount, 0),

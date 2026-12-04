@@ -23,7 +23,7 @@ type Report = {
   averageOrderCents: number;
   byMethod: Record<"card_online" | "cash" | "card_terminal" | "other", { orders: number; grossCents: number }>;
   byType: Record<"pickup" | "dine_in" | "counter", { orders: number; grossCents: number }>;
-  refunds: { count: number; totalCents: number; feeRefundedCents: number };
+  refunds: { count: number; totalCents: number; feeRefundedCents: number; feeWaivedCents: number };
   disputes: { opened: number; openedCents: number; lost: number; lostCents: number; open: number };
   notCompleted: { declined: number; expired: number; paymentFailed: number };
   days: { date: string; orders: number; grossCents: number; refundCents: number }[];
@@ -185,6 +185,9 @@ export default function Reports() {
                         <div className="kv"><span>Refunded</span><span>{report.refunds.count} · {money(report.refunds.totalCents)}</span></div>
                         {report.refunds.count > 0 && (
                           <div className="kv muted"><span>{feeLabel} returned with refunds</span><span>{money(report.refunds.feeRefundedCents)}</span></div>
+                        )}
+                        {report.refunds.feeWaivedCents > 0 && (
+                          <div className="kv muted"><span>{feeLabel} waived for in-person refunds</span><span>{money(report.refunds.feeWaivedCents)}</span></div>
                         )}
                         <div className="kv"><span>Declined</span><span>{report.notCompleted.declined}</span></div>
                         <div className="kv"><span>Timed out</span><span>{report.notCompleted.expired}</span></div>

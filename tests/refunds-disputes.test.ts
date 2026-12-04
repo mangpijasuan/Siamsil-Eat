@@ -146,7 +146,7 @@ describe("a refund made in the Stripe Dashboard", () => {
     expect(alerts()).toContain("alert.payment-partial-refund:re_part1");
 
     const after = await report();
-    expect(after.refunds).toEqual({ count: 1, totalCents: 500, feeRefundedCents: 0 });
+    expect(after.refunds).toEqual({ count: 1, totalCents: 500, feeRefundedCents: 0, feeWaivedCents: 0 });
     expect(after.netChargedCents).toBe(before.netChargedCents - 500);
     // The restaurant keeps $5.00 less the tax in it; the fee was not returned, so none comes back.
     const taxShare = Math.round((o.tax * 500) / o.amount);
@@ -172,7 +172,7 @@ describe("a refund made in the Stripe Dashboard", () => {
       { provider_refund_id: "re_b", amount_cents: o.amount - 500, fee_refunded_cents: o.fee, source: "stripe_dashboard" },
     ]);
     expect(await state(o)).toMatchObject({ payment_status: "refunded", refunded_at: expect.any(Date) });
-    expect((await report()).refunds).toEqual({ count: 2, totalCents: o.amount, feeRefundedCents: o.fee });
+    expect((await report()).refunds).toEqual({ count: 2, totalCents: o.amount, feeRefundedCents: o.fee, feeWaivedCents: 0 });
   });
 
   it("is not recorded until it succeeds", async () => {
@@ -255,6 +255,32 @@ describe("a dispute", () => {
     const charges = vi.spyOn(stripe.charges, "retrieve").mockResolvedValue({ payment_intent: o.intent } as unknown as Stripe.Response<Stripe.Charge>);
     expect(await deliver("charge.dispute.created", { ...dispute(o, "dp_2", "needs_response"), payment_intent: null })).toMatchObject({ result: "applied" });
     expect(charges).toHaveBeenCalledWith("ch_fixture", undefined, { stripeAccount: ACCOUNT });
+  });
+});
+
+describe("refund and dispute records", () => {
+  it("get a closing alert, not an opening one, when Stripe first reports the dispute already closed", async () => {
+    const o = await completedCardOrder();
+    intents.set(o.intent, { orderId: o.id });
+    useStripe();
+    await stripeClient();
+    await deliver("charge.dispute.closed", dispute(o, "dp_warn", "warning_closed"), Math.floor(Date.now() / 1000));
+    expect(alerts()).toContain("alert.payment-dispute-closed:dp_warn");
+    expect(alerts()).not.toContain("alert.payment-dispute:dp_warn");
+  });
+
+  it("cannot name a payment of another order", async () => {
+    const x = await completedCardOrder();
+    const y = await completedCardOrder();
+    const pay = (await asOwner((c) => c.query("select id from payments where order_id = $1", [y.id]))).rows[0].id;
+    await expect(asOwner((c) => c.query(
+      "insert into payment_refunds (restaurant_id, order_id, payment_id, provider_refund_id, amount_cents, source, refunded_at) values ($1, $2, $3, 're_x', 100, 'siamsil', now())",
+      [a.restaurantId, x.id, pay],
+    ))).rejects.toThrow(/foreign key/);
+    await expect(asOwner((c) => c.query(
+      "insert into payment_disputes (restaurant_id, order_id, payment_id, provider_dispute_id, amount_cents, reason, status, opened_at, event_at) values ($1, $2, $3, 'dp_x', 100, 'fraudulent', 'needs_response', now(), now())",
+      [a.restaurantId, x.id, pay],
+    ))).rejects.toThrow(/foreign key/);
   });
 });
 

@@ -461,7 +461,7 @@ describe("kitchen workflow", () => {
       const history = await withTenant(a.restaurantId, (db) => listOrderHistory(db, { q: String(body.order.number) }));
       expect(history.orders).toMatchObject([{ status: "completed", refunded: true }]);
       // The Dashboard refund kept Siamsil's fee (Stripe reported none of it refunded).
-      expect((await report()).refunds).toEqual({ count: before.count + 1, totalCents: before.totalCents + payment.amount_cents, feeRefundedCents: before.feeRefundedCents });
+      expect((await report()).refunds).toEqual({ count: before.count + 1, totalCents: before.totalCents + payment.amount_cents, feeRefundedCents: before.feeRefundedCents, feeWaivedCents: before.feeWaivedCents });
       const { rows: [stored] } = await asOwner((c) => c.query("select refund_id, refunded_at from payments where order_id = $1", [orderId]));
       expect(stored).toEqual({ refund_id: "re_dashboard_fixture", refunded_at: new Date(now * 1000) });
     } finally {
