@@ -89,7 +89,7 @@ sequenceDiagram
     App->>DB: Record capture and order acceptance
 ```
 
-The server prices the cart and validates pickup eligibility; prices are never taken from the browser. A checkout retry recovers the saved order when its request fingerprint matches, and a reused key with a different order is refused. Stripe webhook handling verifies the signature, then records the event and applies its state transition in one database transaction. Once authorization is recorded, the kitchen has five minutes to accept. Declining or expiring an order releases its hold. The refund flow tracks pending in-app refunds until Stripe confirms the outcome.
+The server prices the cart and validates pickup eligibility; prices are never taken from the browser. A checkout retry recovers the saved order when its request fingerprint matches, and a reused key with a different order is refused. Stripe webhook handling verifies the signature, then records the event and applies its state transition in one database transaction. Once authorization is recorded, the kitchen has five minutes to accept. Declining or expiring an order releases its hold. The refund flow tracks pending in-app refunds until Stripe confirms the outcome. Stripe is never called while a database transaction is open: a short transaction checks the order and records which Stripe step it is waiting on (capture, hold release, refund or abandoned-checkout release), the call is made with no lock or connection held, and a second short transaction records the result. While that step is in progress, other actions on the order are refused with "try again in a moment" and Stripe webhooks for it are answered 503 so Stripe retries them. A step left behind by a crash goes stale after two minutes and can be repeated; every Stripe call has a fixed idempotency key, so repeating it never charges, releases or refunds twice. Each app instance uses at most `DB_POOL_MAX` database connections (default 10), and PostgreSQL ends any query after 15 seconds and any transaction left idle for 30.
 
 ### Dine-in and paying at the table
 
@@ -166,6 +166,7 @@ The dashboard headlines sales after refunds and compares them with the period ju
 | `0015` | Per-restaurant storefront branding (`restaurants.branding`), returned by the public storefront lookup; Zogam Cafe's look moved from code to data |
 | `0018` | Pickup guest arrival (`orders.arrived_at`, `arrived_note`) |
 | `0019` | The `abandoned` order status and the sweep that releases unpaid card checkouts |
+| `0020` | `orders.payment_operation`: the Stripe step an order is waiting on, so Stripe calls run with no lock held |
 
 ## Known limits
 

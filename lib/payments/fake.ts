@@ -8,29 +8,36 @@ export class FakeProvider implements PaymentProvider {
   /** Payments the card already went through for, as Stripe would report while the webhook is still on its way. */
   authorizedIds = new Set<string>();
   failRelease = false;
+  /** Runs while a provider call is in flight, so tests can look at the database during the call. */
+  during: ((action: "authorize" | "capture" | "cancel" | "refund" | "release", id: string) => Promise<void>) | null = null;
   failCapture = false;
   failRefund = false;
 
   async createAuthorization(input: AuthorizationInput): Promise<Authorization> {
     // Same order id -> same payment, like a real idempotency key.
     const id = `fake_pi_${crypto.createHash("sha256").update(input.orderId).digest("hex").slice(0, 24)}`;
+    await this.during?.("authorize", id);
     this.calls.push({ action: "authorize", id, amountCents: input.amountCents, feeCents: input.feeCents });
     return { providerPaymentId: id, clientSecret: `${id}_secret` };
   }
   async capture(id: string) {
+    await this.during?.("capture", id);
     if (this.failCapture) throw new Error("capture failed");
     this.calls.push({ action: "capture", id });
   }
   async cancel(id: string) {
+    await this.during?.("cancel", id);
     this.calls.push({ action: "cancel", id });
   }
   async releaseUnpaid(id: string): Promise<"released" | "authorized"> {
+    await this.during?.("release", id);
     if (this.failRelease) throw new Error("release failed");
     if (this.authorizedIds.has(id)) return "authorized";
     this.calls.push({ action: "release", id });
     return "released";
   }
   async refund(input: RefundInput): Promise<Refund> {
+    await this.during?.("refund", input.providerPaymentId);
     if (this.failRefund) throw new Error("refund failed");
     this.calls.push({ action: "refund", id: input.providerPaymentId });
     return { id: `fake_refund_${input.orderId}_${input.attempt}`, status: "succeeded" };

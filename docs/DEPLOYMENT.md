@@ -17,6 +17,7 @@ How Siamsil Restaurant runs in production. For a step-by-step launch, work throu
 | Variable | Purpose |
 | --- | --- |
 | `DATABASE_URL` | App connection (restricted role). Row-level security applies to it |
+| `DB_POOL_MAX` | Optional. Database connections per app instance, 1 to 100, default 10. Keep the total across instances and the worker below PostgreSQL's `max_connections` |
 | `DATABASE_OWNER_URL` | Migrations and one-off scripts only. Never used at runtime |
 | `APP_DB_ROLE` | Name of the restricted role (`siamsil_app`) |
 | `APP_URL` | Public HTTPS address, used in sign-in links |
