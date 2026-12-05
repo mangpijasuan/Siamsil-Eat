@@ -194,3 +194,7 @@ Siamsil is one modular monolith. The module names in [PRODUCT_VISION.md](PRODUCT
 | Reporting | `lib/reports.ts`, `app/dashboard`, `app/reports` |
 
 A new module gets its own `lib/<module>/` code and `app/<module>/` screens, its own tables (each with a tenant id and a row-level policy), and its own tests. It shares the Core pieces and the design system, and it does not reach into another module's tables directly.
+
+### Signature storefront (opt-in)
+
+The optional validated restaurant branding field `template: "signature"` selects the Signature visual presentation; absent preserves the existing storefront. Selection is not yet exposed in the owner editor. The editor preserves the field when saving other branding. Signature uses an existing featured dish photo if present and a text-only fallback otherwise. Cart, pricing, payment, QR and order logic are shared and unchanged. No restaurant is opted in by this change; activation and rollback require an authorized, tenant-scoped configuration change. Image crops and real-device appearance require review before rollout.
