@@ -189,7 +189,7 @@ export async function getReceipt(db: Tx, orderId: string) {
     db.select({ name: restaurants.name, timezone: restaurants.timezone }).from(restaurants),
     db.select().from(locations).where(eq(locations.isDefault, true)),
     o.tableId ? db.select({ label: diningTables.label }).from(diningTables).where(eq(diningTables.id, o.tableId)) : Promise.resolve([] as { label: string }[]),
-    db.select({ method: payments.method, status: payments.status }).from(payments).where(eq(payments.orderId, orderId)),
+    db.select({ method: payments.method, status: payments.status, refundStatus: payments.refundStatus }).from(payments).where(eq(payments.orderId, orderId)),
   ]);
   return {
     restaurant: {
@@ -209,6 +209,7 @@ export async function getReceipt(db: Tx, orderId: string) {
     paidAt: o.paidAt?.toISOString() ?? null,
     paymentMethod: pay?.method ?? null,
     paymentStatus: pay?.status ?? null,
+    refundStatus: pay?.refundStatus ?? null,
     subtotalCents: o.subtotalCents,
     discountCents: o.discountCents,
     discountLabel: o.discountCents > 0 ? (o.promoCode ? `Promo ${o.promoCode}` : "Discount") : null,
