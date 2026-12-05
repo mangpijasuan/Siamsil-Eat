@@ -189,7 +189,7 @@ describe("a refund made in the Stripe Dashboard", () => {
     useStripe();
     await stripeClient();
     expect(await deliver("refund.created", outsideRefund(o, "re_unknown", 500))).toMatchObject({ result: "ignored" });
-    expect(alerts()).toContain("alert.payment-event-unmatched:refund");
+    expect(alerts()).toContainEqual(expect.stringMatching(/^alert\.payment-event-unmatched:refund:evt_/));
     expect(await ledger(o)).toEqual([]);
   });
 
@@ -199,9 +199,9 @@ describe("a refund made in the Stripe Dashboard", () => {
     useStripe();
     await stripeClient();
     await deliver("refund.created", outsideRefund(o, "re_pending", 500, "pending"));
-    expect(alerts()).not.toContain("alert.payment-event-unmatched:refund");
+    expect(alerts()).not.toContainEqual(expect.stringMatching(/^alert\.payment-event-unmatched:refund:evt_/));
     expect(await deliver("refund.created", { ...outsideRefund(o, "re_eur", 500), currency: "eur" })).toMatchObject({ result: "ignored" });
-    expect(alerts()).toContain("alert.payment-event-unmatched:refund");
+    expect(alerts()).toContainEqual(expect.stringMatching(/^alert\.payment-event-unmatched:refund:evt_/));
     expect(await ledger(o)).toEqual([]);
   });
 
@@ -210,10 +210,10 @@ describe("a refund made in the Stripe Dashboard", () => {
     useStripe();
     await stripeClient();
     expect(await deliver("refund.created", { ...outsideRefund(o, "re_nopi", 500), payment_intent: null })).toMatchObject({ result: "ignored" });
-    expect(alerts()).toContain("alert.payment-event-unmatched:refund");
+    expect(alerts()).toContainEqual(expect.stringMatching(/^alert\.payment-event-unmatched:refund:evt_/));
     vi.mocked(log.error).mockClear();
     expect(await deliver("refund.updated", { ...outsideRefund(o, "re_bad", 500), metadata: { refund_attempt: "zero" } })).toMatchObject({ result: "ignored" });
-    expect(alerts()).toContain("alert.payment-event-unmatched:refund");
+    expect(alerts()).toContainEqual(expect.stringMatching(/^alert\.payment-event-unmatched:refund:evt_/));
   });
 });
 
@@ -263,7 +263,7 @@ describe("a dispute", () => {
     useStripe();
     await stripeClient();
     expect(await deliver("charge.dispute.created", dispute(o, "dp_unknown", "needs_response"))).toMatchObject({ result: "ignored" });
-    expect(alerts()).toContain("alert.payment-event-unmatched:dispute");
+    expect(alerts()).toContainEqual(expect.stringMatching(/^alert\.payment-event-unmatched:dispute:evt_/));
   });
 
   it("raises an alert when Stripe gives no PaymentIntent, even through the charge", async () => {
@@ -272,7 +272,7 @@ describe("a dispute", () => {
     await stripeClient();
     vi.spyOn(stripe.charges, "retrieve").mockResolvedValue({ payment_intent: null } as unknown as Stripe.Response<Stripe.Charge>);
     expect(await deliver("charge.dispute.created", { ...dispute(o, "dp_nopi", "needs_response"), payment_intent: null })).toMatchObject({ result: "ignored" });
-    expect(alerts()).toContain("alert.payment-event-unmatched:dispute");
+    expect(alerts()).toContainEqual(expect.stringMatching(/^alert\.payment-event-unmatched:dispute:evt_/));
   });
 
   it("raises an alert when the order is found but the payment is not the one disputed", async () => {
@@ -281,7 +281,7 @@ describe("a dispute", () => {
     useStripe();
     await stripeClient();
     expect(await deliver("charge.dispute.created", { ...dispute(o, "dp_other", "needs_response"), payment_intent: "pi_someone_else" })).toMatchObject({ result: "ignored" });
-    expect(alerts()).toContain("alert.payment-event-unmatched:dispute");
+    expect(alerts()).toContainEqual(expect.stringMatching(/^alert\.payment-event-unmatched:dispute:evt_/));
   });
 
   it("finds the payment through the charge when Stripe leaves out the PaymentIntent", async () => {

@@ -70,18 +70,55 @@ describe("alerts saved with a change", () => {
     const error = vi.spyOn(log, "error");
     const k = key();
     const id = await withTenant(a.restaurantId, (db) => queueAlert(db, k, "Never delivered"));
-    await asOwner((c) => c.query("update alert_outbox set attempts = $2 - 1 where id = $1", [id, MAX_ALERT_ATTEMPTS]));
-    expect(await deliverQueuedAlerts([id])).toBe(0);
+    // Its last attempt comes from the worker, which retries alerts already tried.
+    await asOwner((c) => c.query("update alert_outbox set attempts = $2 - 1, next_attempt_at = now() where id = $1", [id, MAX_ALERT_ATTEMPTS]));
+    expect(await deliverQueuedAlerts()).toBe(0);
     expect(await row(id)).toBeUndefined();
     expect(error).toHaveBeenCalledWith("alert.undeliverable", { key: k, attempts: MAX_ALERT_ATTEMPTS });
   });
 
-  it("are sent at once when they cannot be saved", async () => {
-    const error = vi.spyOn(log, "error");
-    vi.spyOn(pool, "query").mockRejectedValueOnce(new Error("database down") as never);
+  it("are sent at once, without the throttle, when they cannot be saved", async () => {
+    const send = webhook(200);
     const k = key();
+    vi.spyOn(pool, "query").mockRejectedValueOnce(new Error("database down") as never);
     expect(await queueAlertNow(k, "Saved nowhere")).toBeNull();
-    expect(error).toHaveBeenCalledWith(`alert.${k}`, { message: "Saved nowhere" });
+    vi.spyOn(pool, "query").mockRejectedValueOnce(new Error("database down") as never);
+    expect(await queueAlertNow(k, "Saved nowhere again")).toBeNull();
+    // Both were posted: the second was not dropped by the throttle the first one used.
+    expect(send.mock.calls.map(([, init]) => String(init?.body))).toEqual([
+      expect.stringContaining("Saved nowhere"), expect.stringContaining("Saved nowhere again"),
+    ]);
+  });
+
+  it("fail the caller when they can be neither saved nor sent, so its sender retries", async () => {
+    webhook(new Error("alert provider unavailable"));
+    vi.spyOn(pool, "query").mockRejectedValueOnce(new Error("database down") as never);
+    await expect(queueAlertNow(key(), "Nowhere to go")).rejects.toMatchObject({ status: 503 });
+  });
+
+  it("are not sent again by a request once the worker has claimed them", async () => {
+    const send = webhook(500);
+    const k = key();
+    const id = await withTenant(a.restaurantId, (db) => queueAlert(db, k, "Claimed by the worker"));
+    // The worker claims it first (and fails to send); the request that saved it then finds it already taken.
+    await deliverQueuedAlerts();
+    const calls = send.mock.calls.length;
+    expect(await deliverQueuedAlerts([id])).toBe(0);
+    expect(send.mock.calls.length).toBe(calls);
+    expect((await row(id)).attempts).toBe(1);
+    await asOwner((c) => c.query("delete from alert_outbox where id = $1", [id]));
+  });
+
+  it("keep being claimed after many attempts, with the delay capped", async () => {
+    webhook(500);
+    const k = key();
+    const id = await withTenant(a.restaurantId, (db) => queueAlert(db, k, "Many attempts"));
+    await asOwner((c) => c.query("update alert_outbox set attempts = 40, next_attempt_at = now() where id = $1", [id]));
+    const claimed = await asOwner((c) => c.query("select attempts from claim_alerts(null, 50) where id = $1", [id]));
+    expect(claimed.rows[0]).toEqual({ attempts: 41 });
+    const after = await asOwner((c) => c.query("select next_attempt_at - now() < interval '65 minutes' as capped from alert_outbox where id = $1", [id]));
+    expect(after.rows[0]).toEqual({ capped: true });
+    await asOwner((c) => c.query("delete from alert_outbox where id = $1", [id]));
   });
 
   it("cannot be read or removed by the app except through its functions", async () => {

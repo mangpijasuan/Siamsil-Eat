@@ -346,7 +346,7 @@ export async function applyPaymentEvent(event: PaymentEvent): Promise<"applied" 
   if (!event.restaurantId || !event.orderId) {
     // Money moved on a payment Siamsil cannot place. Never dropped silently.
     if (event.type === "refund" || event.type === "dispute") {
-      const id = await queueAlertNow(`payment-event-unmatched:${event.type}`, "A Stripe refund or dispute could not be matched to an order", { eventId: event.eventId, type: event.type });
+      const id = await queueAlertNow(`payment-event-unmatched:${event.type}:${event.eventId}`, "A Stripe refund or dispute could not be matched to an order", { eventId: event.eventId, type: event.type });
       if (id) await deliverQueuedAlerts([id]);
     }
     return "ignored";
@@ -366,7 +366,7 @@ export async function applyPaymentEvent(event: PaymentEvent): Promise<"applied" 
     // A refund or dispute whose order, account or payment does not match is money Siamsil cannot place: alert on it.
     const unmatched = async () => {
       if (event.type === "refund" || event.type === "dispute") {
-        queued.push(await queueAlert(db, `payment-event-unmatched:${event.type}`, "A Stripe refund or dispute could not be matched to an order", { eventId: event.eventId, type: event.type }));
+        queued.push(await queueAlert(db, `payment-event-unmatched:${event.type}:${event.eventId}`, "A Stripe refund or dispute could not be matched to an order", { eventId: event.eventId, type: event.type }));
       }
       return "ignored" as const;
     };
