@@ -1,5 +1,6 @@
 import { createCheckout } from "@/lib/orders";
 import { HttpError, handle, json } from "@/lib/http";
+import { limitPromoMisses } from "@/lib/promos";
 import { allow, clientIdentity } from "@/lib/ratelimit";
 import { loadStore } from "@/lib/storefront";
 import { resolveTable } from "@/lib/tables";
@@ -12,7 +13,8 @@ export const POST = handle(async (req, ctx: { params: Promise<{ token: string }>
   if (!table.dineInEnabled) throw new HttpError(409, "This restaurant is not taking table orders right now");
 
   // Two limits: one per person, one per table, so a photographed QR code cannot flood the kitchen.
-  if (!(await allow(`checkout:${clientIdentity(req)}`, 10, 60_000))) throw new HttpError(429, "Too many attempts. Try again in a minute.");
+  const ip = clientIdentity(req);
+  if (!(await allow(`checkout:${ip}`, 10, 60_000))) throw new HttpError(429, "Too many attempts. Try again in a minute.");
   if (!(await allow(`table-checkout:${table.tableId}`, 8, 10 * 60_000))) throw new HttpError(429, "This table has placed many orders. Please ask a waiter.");
 
   const key = req.headers.get("idempotency-key");
@@ -26,13 +28,13 @@ export const POST = handle(async (req, ctx: { params: Promise<{ token: string }>
 
   const store = await loadStore(table.slug);
   const customer = { name: input.customer.name || `Table ${table.label}`, phone: input.customer.phone };
-  const result = await createCheckout(
+  const result = await limitPromoMisses(ip, () => createCheckout(
     store,
     { items: input.items, tipCents: input.tipCents, promoCode: input.promoCode, customer },
     key,
     new Date(),
     retryProof,
     { tableId: table.tableId, tableLabel: table.label, payLater: input.payLater },
-  );
+  ));
   return json(result, 201, { "Cache-Control": "no-store" });
 });

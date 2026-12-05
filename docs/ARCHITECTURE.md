@@ -39,7 +39,7 @@ This guide describes the application with every integration step in place: the a
   | Staff sign-in | `auth_issue_login`, `auth_exchange_login`, `auth_session_staff`, `auth_end_session`, `auth_find_staff` |
   | Public lookups | `public_restaurant_by_slug`, `public_order_by_token`, `public_table_by_token`, `public_image` |
   | Staff names for the table board | `tenant_staff_directory` returns display names only, and only for the current restaurant |
-  | Scheduled and shared work | `orders_past_deadline`, `stripe_refunds_due`, `purge_expired_runtime_data`, `prune_orphan_images`, `remove_unused_menu_image`, `record_order_worker_run`, `order_worker_is_healthy`, `touch_table`, `consume_request_budget` |
+  | Scheduled and shared work | `orders_past_deadline`, `checkouts_abandoned`, `stripe_refunds_due`, `purge_expired_runtime_data`, `prune_orphan_images`, `remove_unused_menu_image`, `record_order_worker_run`, `order_worker_is_healthy`, `touch_table`, `consume_request_budget` |
 
 - **Roles.** Owners manage the menu and photos, hours and ordering settings, floors and tables, promo codes and reports, request a pricing plan, and can cancel an order the kitchen already accepted. Staff run the kitchen, the table board and the till, mark dishes sold out, and can pause or resume ordering. A custom discount at the till is owner-only. Every other setting is owner-only too.
 - **Sign-in.** Staff receive a one-time email link. Opening it displays a confirmation page. Submitting the form exchanges the token for a session and sets an HTTP-only cookie, so an email scanner that opens the link cannot spend it. Login and session tokens are stored as hashes. The confirmation page is rendered by the server under a strict content policy, so it carries its own small stylesheet.
@@ -59,7 +59,7 @@ This guide describes the application with every integration step in place: the a
 
 ## Orders
 
-An order has a **type** (`pickup`, `dine_in` or `counter`) and a **payment mode** (`online`, or `pay_later` when the restaurant collects payment in person). Its **status** is one of `pending_payment`, `awaiting_acceptance`, `accepted`, `ready`, `completed`, `declined`, `cancelled`, `expired` or `payment_failed`. Money is recorded on a `payments` row, whose method is an online card, cash, the restaurant's own card machine, or other.
+An order has a **type** (`pickup`, `dine_in` or `counter`) and a **payment mode** (`online`, or `pay_later` when the restaurant collects payment in person). Its **status** is one of `pending_payment`, `awaiting_acceptance`, `accepted`, `ready`, `completed`, `declined`, `cancelled`, `expired`, `payment_failed` or `abandoned`. A card checkout the guest never pays for is released after 30 minutes: its PaymentIntent is cancelled, any promo code use it took is given back, and it becomes `abandoned`. If the card did go through and only the webhook is late, the order is left for the webhook and an alert is raised. Like `pending_payment`, `abandoned` orders never appear in staff lists or reports. Money is recorded on a `payments` row, whose method is an online card, cash, the restaurant's own card machine, or other.
 
 The database enforces the rules that keep the two payment modes apart, so they hold even if application code slips:
 
@@ -146,7 +146,7 @@ The dashboard headlines sales after refunds and compares them with the period ju
 
 ## Operations and scaling
 
-- **Background work.** Run the Node.js order worker under a supervisor or schedule the same HTTP request every minute. The worker requires HTTPS or a loopback address and a strong shared secret. The maintenance route expires orders past their deadline, reconciles pending Stripe refunds, removes unattached photos, purges expired sessions, login links and rate-limit records, and records a heartbeat. [Worker setup](../README.md#before-any-live-use)
+- **Background work.** Run the Node.js order worker under a supervisor or schedule the same HTTP request every minute. The worker requires HTTPS or a loopback address and a strong shared secret. The maintenance route expires orders past their deadline, releases card checkouts left unpaid for 30 minutes, reconciles pending Stripe refunds, removes unattached photos, purges expired sessions, login links and rate-limit records, and records a heartbeat. [Worker setup](../README.md#before-any-live-use)
 - **Health.** `GET /api/health` returns 503 when the database is unreachable, when the worker's heartbeat is more than five minutes old, when a card order is more than five minutes past its deadline, or, in production, when no trusted client-IP header is configured. Point an uptime monitor at it.
 - **Logs and alerts.** Logs are one JSON object per line, and fields that look personal or secret (tokens, email, phone, customer name, card) are redacted. Problems someone should look at now (a payment authorization, capture, hold release or refund failing; order expiry or refund reconciliation failing; a payment webhook failing; the sign-in email not sending; unexpected server errors) are logged and, when `ALERT_WEBHOOK_URL` is set, posted to it. Each alert key is sent at most once every 15 minutes, and unexpected errors are keyed by method and route, so an outage produces one message instead of hundreds. An unexpected error returns a request reference the user can quote.
 - **Shared state.** App instances share orders, sessions, rate limits and photos through PostgreSQL. Size database connection pools for the number of app instances and monitor connection usage as traffic grows.
@@ -168,6 +168,7 @@ The dashboard headlines sales after refunds and compares them with the period ju
 | `0014` | Promo codes, order discounts, the promotion each order used, and the staff member who entered a till order |
 | `0015` | Per-restaurant storefront branding (`restaurants.branding`), returned by the public storefront lookup; Zogam Cafe's look moved from code to data |
 | `0018` | Pickup guest arrival (`orders.arrived_at`, `arrived_note`) |
+| `0019` | The `abandoned` order status and the sweep that releases unpaid card checkouts |
 | `0021` | Founder-approved pricing plans: `pricing_plan_requests`, the `pricing_plan_changes` history, and the `restaurants_pricing_guard` and `pricing_plan_requests_guard` triggers |
 | `0022` | Refund ledger (`payment_refunds`) and disputes (`payment_disputes`), backfilled from existing refunds |
 | `0023` | Alert outbox (`alert_outbox`): alerts saved with the change they report and retried until sent |

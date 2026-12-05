@@ -15,6 +15,12 @@ import type { PaymentEvent, Refund } from "./payments/provider";
 import { asapPickup, orderingEnabled, pickupSlots, type Store } from "./storefront";
 
 export const ACCEPT_WINDOW_MINUTES = 5;
+/**
+ * How long a card checkout may stay unpaid before it is released. Long enough for a slow card form and a bank's
+ * 3D Secure check; short enough that an abandoned checkout does not hold a limited promo code for long.
+ */
+export const ABANDONED_CHECKOUT_MINUTES = 30;
+const RELEASE_RETRY_MINUTES = 10;
 const MIN_CHARGE_CENTS = 50;
 
 const sha256 = (value: string) => crypto.createHash("sha256").update(value).digest("hex");
@@ -430,6 +436,8 @@ export async function applyPaymentEvent(event: PaymentEvent): Promise<"applied" 
       await db.update(payments).set({ status: "authorized", clientSecret: null }).where(eq(payments.id, payment.id));
       await db.update(orders).set({
         status: "awaiting_acceptance", acceptDeadline: new Date(Date.now() + ACCEPT_WINDOW_MINUTES * 60_000),
+        // A late webhook may follow a release attempt that set this; the acceptance countdown must not wait for it.
+        expiryRetryAt: null,
       }).where(eq(orders.id, order.id));
     } else if (event.type === "failed" && !event.retryable && order.status === "pending_payment") {
       await db.update(payments).set({ status: "failed", clientSecret: null }).where(eq(payments.id, payment.id));
@@ -605,6 +613,60 @@ export async function expireStaleOrders(limit = 50): Promise<number> {
   return expired;
 }
 
+/**
+ * Releases one card checkout nobody finished paying for: the payment is cancelled, the promo use is given back, and the
+ * order becomes "abandoned", which staff never see. Returns false, changing nothing, if the order moved on in the
+ * meantime or the card turned out to have gone through (its webhook is late; that order is looked at again later).
+ */
+export async function releaseAbandonedCheckout(restaurantId: string, orderId: string, now = new Date()): Promise<boolean> {
+  return withTenant(restaurantId, async (db) => {
+    const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).for("update");
+    if (!order || order.status !== "pending_payment") return false;
+    if (now.getTime() - order.createdAt.getTime() < ABANDONED_CHECKOUT_MINUTES * 60_000) return false;
+    const payment = await loadPayment(db, order.id);
+    if (payment) {
+      const provider = await getProvider();
+      if (payment.provider !== provider.name) throw new Error("This checkout's payment provider is unavailable");
+      const outcome = await provider.releaseUnpaid(payment.providerPaymentId, await paymentAccount(db, order));
+      if (outcome === "authorized") {
+        await db.update(orders).set({ expiryRetryAt: new Date(now.getTime() + RELEASE_RETRY_MINUTES * 60_000) }).where(eq(orders.id, order.id));
+        await alert("checkout-authorized-without-webhook", "A card checkout was paid but its payment webhook has not arrived", {
+          orderId: order.id, restaurantId,
+        });
+        return false;
+      }
+      await db.update(payments).set({ status: "canceled", clientSecret: null }).where(eq(payments.id, payment.id));
+    }
+    await db.update(orders).set({ status: "abandoned", decidedAt: now }).where(eq(orders.id, order.id));
+    await returnPromoUse(db, order.promoId);
+    return true;
+  });
+}
+
+/** Releases every card checkout left unpaid for longer than ABANDONED_CHECKOUT_MINUTES. Meant to run every minute or so. */
+export async function releaseAbandonedCheckouts(limit = 50): Promise<number> {
+  const due = await pool.query("select * from checkouts_abandoned($1, $2)", [ABANDONED_CHECKOUT_MINUTES, limit]);
+  let released = 0;
+  for (let index = 0; index < due.rows.length; index += 4) {
+    await Promise.all(due.rows.slice(index, index + 4).map(async (row) => {
+      try {
+        if (await releaseAbandonedCheckout(row.restaurant_id, row.order_id)) released++;
+      } catch (error) {
+        log.error("checkout.release_failed", { orderId: row.order_id, restaurantId: row.restaurant_id, error });
+        await alert("checkout-release", "Unable to release an abandoned checkout", { orderId: row.order_id, restaurantId: row.restaurant_id });
+        try {
+          await withTenant(row.restaurant_id, (db) => db.update(orders)
+            .set({ expiryRetryAt: new Date(Date.now() + RELEASE_RETRY_MINUTES * 60_000) })
+            .where(and(eq(orders.id, row.order_id), eq(orders.status, "pending_payment"))));
+        } catch {
+          log.error("checkout.release_retry_failed", { orderId: row.order_id });
+        }
+      }
+    }));
+  }
+  return released;
+}
+
 /** Checks pending Stripe refunds even if a refund webhook was delayed or missed. */
 export async function reconcilePendingRefunds(limit = 12): Promise<number> {
   const due = await pool.query("select * from stripe_refunds_due($1)", [limit]);
@@ -683,10 +745,10 @@ export type HistoryFilter = { status?: "active" | "completed" | "closed"; type?:
 const ACTIVE = ["awaiting_acceptance", "accepted", "ready"];
 const CLOSED = ["declined", "cancelled", "expired", "payment_failed"];
 
-/** Recent orders, newest first, for the orders page and the dashboard. Excludes cards still being entered online. */
+/** Recent orders, newest first, for the orders page and the dashboard. Excludes card checkouts never paid for. */
 export async function listOrderHistory(db: Tx, filter: HistoryFilter = {}) {
   const limit = Math.min(Math.max(filter.limit ?? 25, 1), 100);
-  const conditions = [sql`${orders.status} <> 'pending_payment'`];
+  const conditions = [sql`${orders.status} not in ('pending_payment', 'abandoned')`];
   if (filter.status === "active") conditions.push(inArray(orders.status, ACTIVE));
   if (filter.status === "completed") conditions.push(eq(orders.status, "completed"));
   if (filter.status === "closed") conditions.push(inArray(orders.status, CLOSED));

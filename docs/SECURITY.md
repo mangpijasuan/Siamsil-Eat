@@ -27,7 +27,7 @@ What is protected, how, and what is not done yet. If you find a vulnerability, t
 ## Abuse and logging
 
 - Public endpoints share a rate limiter in PostgreSQL, keyed by a trusted client IP header when `TRUSTED_CLIENT_IP_HEADER` is set. Without it all clients share one anonymous bucket.
-- Logs are one JSON object per line. Fields that look personal or secret (tokens, email, phone, customer name, card) are redacted. Operational alerts are throttled to one per key per 15 minutes.
+- Logs are one JSON object per line. Fields that look personal or secret (tokens, email, phone, customer name, card) are redacted. An error is logged by its class, codes (PostgreSQL SQLSTATE and constraint, Stripe type, code and request id, HTTP status, failed system call), stack frames and cause, never by its message, which can quote customer data. Alerts sent outside the server carry only the error's class. Operational alerts are throttled to one per key per 15 minutes.
 - Secrets live in environment variables only. The order worker and the maintenance route require a strong shared secret.
 
 ## Known gaps
