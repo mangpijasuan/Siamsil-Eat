@@ -1,6 +1,7 @@
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "../db/schema";
+import { log } from "./log";
 
 const globalForPool = globalThis as unknown as { __pool?: Pool };
 
@@ -23,6 +24,12 @@ export const pool: Pool =
     statement_timeout: 15_000,
     idle_in_transaction_session_timeout: 30_000,
   });
+if (!globalForPool.__pool) {
+  // An idle connection that drops (database restart, failover, proxy timeout) makes the pool emit "error".
+  // Without a listener Node treats it as unhandled and the whole server exits. The pool discards the broken
+  // client by itself, so logging is all that is needed.
+  pool.on("error", (error) => log.error("db.pool_error", { error }));
+}
 if (process.env.NODE_ENV !== "production") globalForPool.__pool = pool;
 
 export type Tx = NodePgDatabase<typeof schema>;
