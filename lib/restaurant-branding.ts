@@ -7,6 +7,14 @@ import { z } from "zod";
 
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 
+/**
+ * The storefront designs a restaurant may pick. This release only READS the choice and keeps it: no design is shown and
+ * no owner can pick one yet. It ships first, everywhere, so that a later release that offers the designs can be rolled
+ * back to this one without a restaurant losing its choice or its branding. Names are only ever added to this list.
+ */
+export const STOREFRONT_TEMPLATES = ["signature", "cafe", "express", "prestige", "heritage", "essential", "harvest", "urban", "hearth", "grand"] as const;
+export type StorefrontTemplate = (typeof STOREFRONT_TEMPLATES)[number];
+
 /** One color mode. Only `brand` is required; the rest are worked out from it when missing. */
 const mode = z
   .object({
@@ -22,6 +30,9 @@ const mode = z
 export const restaurantBrandingSchema = z
   .object({
     colors: z.object({ light: mode, dark: mode.optional() }).strict().optional(),
+    // A name this release does not know (from a newer one) is dropped on its own, never taking the rest of the
+    // restaurant's branding with it. Absent means the current storefront.
+    template: z.enum(STOREFRONT_TEMPLATES).optional().catch(undefined),
     // The logo is shown as a white badge in a top bar. Files live in public/brands/.
     logo: z
       .object({
@@ -44,7 +55,9 @@ export type ColorMode = z.infer<typeof mode>;
 /** Reads stored branding. Anything invalid means "no custom branding" rather than an error. */
 export function parseBranding(raw: unknown): RestaurantBranding {
   const parsed = restaurantBrandingSchema.safeParse(raw ?? {});
-  return parsed.success ? parsed.data : {};
+  if (!parsed.success) return {};
+  const { template, ...rest } = parsed.data;
+  return template ? { ...rest, template } : rest;
 }
 
 // --- color helpers -------------------------------------------------------------------------------------------------
@@ -105,7 +118,8 @@ export function brandCss(branding: RestaurantBranding): string | null {
 }
 
 /** True when the storefront needs the branded wrapper at all. */
-export const hasBranding = (b: RestaurantBranding) => Object.keys(b).length > 0;
+// The design choice alone is not custom branding: in this release it changes nothing on the page.
+export const hasBranding = (b: RestaurantBranding) => Object.keys(b).some((key) => key !== "template");
 
 // --- the owner's editor ----------------------------------------------------------------------------------------------
 
@@ -147,6 +161,7 @@ export function applyBrandingEdit(current: RestaurantBranding, edit: BrandingEdi
     const dark = edit.colorDark ? (same(current.colors?.dark?.brand, edit.colorDark) ? current.colors!.dark! : { brand: edit.colorDark.toLowerCase() }) : undefined;
     next.colors = dark ? { light, dark } : { light };
   }
+  if (current.template) next.template = current.template; // kept: owners cannot change it in this release
   if (current.logo) next.logo = current.logo;
   if (edit.tagline) next.tagline = edit.tagline;
   if (edit.featured.length) next.featured = [...new Set(edit.featured)];
