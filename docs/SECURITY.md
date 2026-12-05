@@ -22,7 +22,7 @@ What is protected, how, and what is not done yet. If you find a vulnerability, t
 - Checkout retries are protected by an idempotency key and a request fingerprint. A reused key with a different order is refused.
 - Money taken in person is refunded only after staff confirm they handed it back; nothing is recorded as refunded before that.
 - The fake payment provider refuses to start in production.
-- **Sensitive actions need explicit approval:** refunds of in-person payments need staff confirmation, discounts typed in at the till are owner-only, and the platform's fees, pricing and live payment settings change only with the founder's approval.
+- **Sensitive actions need explicit approval:** refunds of in-person payments need staff confirmation, discounts typed in at the till are owner-only, and the platform's fees, pricing and live payment settings change only with the founder's approval. The database enforces this for pricing: only the table owner (the founder's `npm run pricing:plan` command) can change a restaurant's plan or fee, and every change is recorded in `pricing_plan_changes`.
 
 ## Abuse and logging
 

@@ -122,7 +122,7 @@ Test cash/external-terminal flows on staging with real hardware and QR pay-now w
 - [ ] The owner signed in and checked every dish, price and choice group in `/menu`.
 - [ ] In `/manage`: the tax rate (it starts at 0%), weekly hours and preparation time are set.
 - [ ] The timezone is right. New restaurants default to America/Chicago, which is correct for a Central-time restaurant such as one with a 918 area code. The app has no timezone setting yet (found in the browser smoke test), so a restaurant in another zone needs the value changed in the database by whoever holds the owner connection, or a field added to `/manage` first. *Founder to confirm Zogam's timezone*
-- [ ] Stripe is connected for the live restaurant account, and the pricing plan is chosen by the founder.
+- [ ] Stripe is connected for the live restaurant account, and the pricing plan is set by the founder with `npm run pricing:plan` (recorded in `pricing_plan_changes`).
 - [ ] Owner approves the sandbox acceptance results. Keep public ordering paused until the controlled live test in section 10; use a restricted test window and re-pause on failure.
 
 ## 9. Legal and policy
