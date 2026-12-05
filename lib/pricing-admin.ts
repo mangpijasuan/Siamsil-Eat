@@ -72,7 +72,11 @@ export async function setPricingPlan(
       by, input.requestId ?? "", input.note?.trim().slice(0, 500) ?? "",
     ]);
     await client.query(
-      "update restaurants set pricing_plan = $2, platform_fee_bps = $3, fee_model = $4, pricing_plan_changed_at = clock_timestamp() where id = $1",
+      // The change time moves only when something changes, as the history (written by a trigger) does.
+      `update restaurants set pricing_plan = $2, platform_fee_bps = $3, fee_model = $4,
+         pricing_plan_changed_at = case when (pricing_plan, platform_fee_bps, fee_model) is distinct from ($2, $3::int, $4)
+           then clock_timestamp() else pricing_plan_changed_at end
+       where id = $1`,
       [restaurantId, input.plan, plan.feeBps, plan.model],
     );
     await client.query("commit");

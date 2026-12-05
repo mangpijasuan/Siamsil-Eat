@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { restaurants } from "../db/schema";
 import { SESSION_COOKIE, consumeLoginToken, requestLogin } from "../lib/auth";
 import { pool, withTenant } from "../lib/db";
+import { deliverQueuedAlerts } from "../lib/alert-outbox";
 import { log } from "../lib/log";
 import { outbox } from "../lib/mailer";
 import { declinePlanRequest, pendingPlanRequests, setPricingPlan } from "../lib/pricing-admin";
@@ -90,6 +91,28 @@ describe("an owner", () => {
     }
   });
 
+  it("keeps the founder's alert saved for the worker when the alert webhook is down", async () => {
+    // Only an alert saved in the outbox survives a failed send: one sent directly would be lost here.
+    vi.stubEnv("ALERT_WEBHOOK_URL", "https://alerts.example.test");
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockRejectedValue(new Error("alert provider unavailable")));
+    try {
+      const { pendingRequest } = await (await requestPlan(req("POST", ownerToken, { plan: "model_a" }), ctx)).json();
+      const saved = async () => (await asOwner((c) => c.query("select id, attempts from alert_outbox where key = $1", [`pricing-plan-request:${pendingRequest.id}`]))).rows;
+      expect(await saved()).toEqual([expect.objectContaining({ attempts: 1 })]);
+
+      // The webhook is back and the retry is due: the worker sends it and removes it.
+      const send = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 200 }));
+      vi.stubGlobal("fetch", send);
+      await asOwner((c) => c.query("update alert_outbox set next_attempt_at = now() where key = $1", [`pricing-plan-request:${pendingRequest.id}`]));
+      await deliverQueuedAlerts();
+      expect(send.mock.calls.some(([, init]) => String(init?.body).includes(pendingRequest.id))).toBe(true);
+      expect(await saved()).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("raises no alert for a request that is refused", async () => {
     const error = vi.spyOn(log, "error");
     try {
@@ -127,6 +150,21 @@ describe("an owner", () => {
     expect((await requestPlan(req("POST", ownerToken, { plan: "model_a" }), ctx)).status).toBe(201);
     expect((await requestPlan(req("POST", ownerToken, { plan: "founding" }), ctx)).status).toBe(201);
     expect((await requests(a)).map((r) => [r.plan, r.status])).toEqual([["model_a", "withdrawn"], ["founding", "pending"]]);
+  });
+
+  it("gets the waiting request back when it asks again for the same plan, with no new alert or use of the allowance", async () => {
+    const error = vi.spyOn(log, "error");
+    try {
+      const first = await (await requestPlan(req("POST", ownerToken, { plan: "model_a" }), ctx)).json();
+      const again = await (await requestPlan(req("POST", ownerToken, { plan: "model_a" }), ctx)).json();
+      expect(again.pendingRequest).toEqual(first.pendingRequest);
+      expect((await requests(a)).map((r) => [r.plan, r.status])).toEqual([["model_a", "pending"]]);
+      expect(error.mock.calls.filter(([event]: unknown[]) => String(event).startsWith("alert.pricing-plan-request"))).toHaveLength(1);
+      const used = await asOwner((c) => c.query("select coalesce(sum(hits), 0)::int as n from request_rate_windows where subject = $1", [rateSubject(a)]));
+      expect(used.rows[0].n).toBe(1);
+    } finally {
+      error.mockRestore();
+    }
   });
 
   it("can withdraw a request", async () => {
@@ -230,6 +268,15 @@ describe("the founder", () => {
     expect(await plan(b)).toMatchObject({ pricing_plan: "founding" });
   });
 
+  it("keeps the change time when setting the plan a restaurant already has", async () => {
+    await asOwner((c) => setPricingPlan(c, { restaurant: a.restaurantId, plan: "model_a", by: "Founder" }));
+    const at = async () => (await asOwner((c) => c.query("select pricing_plan_changed_at::text as t from restaurants where id = $1", [a.restaurantId]))).rows[0].t;
+    const before = await at();
+    await asOwner((c) => setPricingPlan(c, { restaurant: a.restaurantId, plan: "model_a", by: "Founder" }));
+    expect(await at()).toBe(before);
+    expect(await changes(a)).toHaveLength(1);
+  });
+
   it("must say who is making a change, and cannot use an unavailable plan", async () => {
     await expect(asOwner((c) => setPricingPlan(c, { restaurant: a.restaurantId, plan: "model_a", by: "  " }))).rejects.toThrow(/who/);
     await expect(asOwner((c) => setPricingPlan(c, { restaurant: a.restaurantId, plan: "growth", by: "Founder" }))).rejects.toThrow(/not available/);
@@ -270,6 +317,10 @@ describe("the database", () => {
       "update pricing_plan_requests set status = 'declined', decided_at = now(), decided_by = 'me' where id = $1",
       "update pricing_plan_requests set plan = 'founding' where id = $1",
       "update pricing_plan_requests set status = 'withdrawn', decided_at = now(), plan = 'founding' where id = $1",
+      // Nor misstate who withdrew it, or when.
+      "update pricing_plan_requests set status = 'withdrawn', decided_at = now(), decided_by = 'Founder' where id = $1",
+      "update pricing_plan_requests set status = 'withdrawn', decided_at = now() - interval '1 day', decided_by = 'owner' where id = $1",
+      "update pricing_plan_requests set status = 'withdrawn', decided_at = null, decided_by = 'owner' where id = $1",
     ];
     for (const statement of attempts) {
       await expect(asApp(a, statement, [pendingRequest.id])).rejects.toMatchObject({ code: "42501" });
