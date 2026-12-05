@@ -80,7 +80,10 @@ export async function recordDispute(db: Tx, payment: PaymentRow, dispute: Disput
       amount_cents = excluded.amount_cents, reason = excluded.reason, status = excluded.status,
       closed_at = case when excluded.closed_at is null then null else coalesce(${paymentDisputes}.closed_at, excluded.closed_at) end,
       event_at = excluded.event_at, updated_at = now()
-    where ${paymentDisputes}.event_at <= excluded.event_at
+    -- A newer event wins. Two events in the same second (Stripe's precision) cannot be ordered, but a closed dispute
+    -- never reopens at Stripe, so on a tie a closed state is kept rather than replaced by an open one.
+    where ${paymentDisputes}.event_at < excluded.event_at
+       or (${paymentDisputes}.event_at = excluded.event_at and (${paymentDisputes}.closed_at is null or excluded.closed_at is not null))
     returning (xmax = 0) as inserted`);
   if (rows.rows.length === 0) return "stale";
   return rows.rows[0].inserted ? "opened" : "updated";

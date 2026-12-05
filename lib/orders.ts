@@ -6,6 +6,7 @@ import { PromoError, loadPromo, normalizeCode, promoRule, redeemPromo, retakePro
 import { pool, withTenant, type Tx } from "./db";
 import { applicationFee, type FeeModel } from "./fees";
 import { alert } from "./alerts";
+import { deliverQueuedAlerts, queueAlert, queueAlertNow } from "./alert-outbox";
 import { HttpError, OperationalError } from "./http";
 import { log } from "./log";
 import { getProvider } from "./payments/provider";
@@ -432,15 +433,17 @@ export async function applyPaymentEvent(event: PaymentEvent): Promise<"applied" 
   if (!event.restaurantId || !event.orderId) {
     // Money moved on a payment Siamsil cannot place. Never dropped silently.
     if (event.type === "refund" || event.type === "dispute") {
-      await alert(`payment-event-unmatched:${event.type}`, "A Stripe refund or dispute could not be matched to an order", { eventId: event.eventId, type: event.type });
+      const id = await queueAlertNow(`payment-event-unmatched:${event.type}:${event.eventId}`, "A Stripe refund or dispute could not be matched to an order", { eventId: event.eventId, type: event.type });
+      if (id) await deliverQueuedAlerts([id]);
     }
     return "ignored";
   }
   const orderId = event.orderId;
   const restaurantId = event.restaurantId;
   const provider = await getProvider();
-  // Alerts are sent once the transaction has committed, so a rolled-back event never raises one.
-  const alerts: [string, string, Record<string, string | number>][] = [];
+  // Alerts are saved in the transaction and sent once it has committed: a rolled-back event never raises one, and one
+  // that committed is never lost (the order worker retries any that could not be sent).
+  const queued: string[] = [];
   const result = await withTenant(event.restaurantId, async (db): Promise<"applied" | "duplicate" | "ignored"> => {
     const seen = await db.execute(
       sql`insert into webhook_events (provider, event_id, type) values (${provider.name}, ${event.eventId}, ${event.type}) on conflict do nothing returning event_id`,
@@ -448,19 +451,19 @@ export async function applyPaymentEvent(event: PaymentEvent): Promise<"applied" 
     if (seen.rows.length === 0) return "duplicate";
 
     // A refund or dispute whose order, account or payment does not match is money Siamsil cannot place: alert on it.
-    const unmatched = () => {
+    const unmatched = async () => {
       if (event.type === "refund" || event.type === "dispute") {
-        alerts.push([`payment-event-unmatched:${event.type}`, "A Stripe refund or dispute could not be matched to an order", { eventId: event.eventId, type: event.type }]);
+        queued.push(await queueAlert(db, `payment-event-unmatched:${event.type}:${event.eventId}`, "A Stripe refund or dispute could not be matched to an order", { eventId: event.eventId, type: event.type }));
       }
       return "ignored" as const;
     };
     const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).for("update");
-    if (!order || (provider.name === "stripe" && event.account !== await paymentAccount(db, order))) return unmatched();
+    if (!order || (provider.name === "stripe" && event.account !== await paymentAccount(db, order))) return await unmatched();
     // A request is waiting on the provider for this order; its outcome is recorded first, then this event is retried.
     if (paymentOperationInProgress(order)) throw new HttpError(503, "This order's payment is being updated. Retry this event.");
     const payment = await loadPayment(db, order.id);
     if (!payment) throw new HttpError(503, "The payment is still being registered. Retry this event.");
-    if (payment.provider !== provider.name || payment.providerPaymentId !== event.providerPaymentId) return unmatched();
+    if (payment.provider !== provider.name || payment.providerPaymentId !== event.providerPaymentId) return await unmatched();
 
     const at = event.occurredAt ?? new Date();
     if (event.type === "dispute" && event.dispute) {
@@ -471,9 +474,9 @@ export async function applyPaymentEvent(event: PaymentEvent): Promise<"applied" 
       // already closed (or closed as a warning) gets a closing alert, never a "respond by the deadline" one.
       const closed = ["won", "lost", "warning_closed"].includes(dispute.status);
       if (outcome !== "stale" && closed) {
-        alerts.push([`payment-dispute-closed:${dispute.id}`, `A card payment dispute was closed: ${dispute.status}`, fields]);
+        queued.push(await queueAlert(db, `payment-dispute-closed:${dispute.id}`, `A card payment dispute was closed: ${dispute.status}`, fields));
       } else if (outcome === "opened") {
-        alerts.push([`payment-dispute:${dispute.id}`, "A customer disputed a card payment. Respond in the Stripe Dashboard before the deadline", fields]);
+        queued.push(await queueAlert(db, `payment-dispute:${dispute.id}`, "A customer disputed a card payment. Respond in the Stripe Dashboard before the deadline", fields));
       }
     } else if (event.type === "refund" && event.refund) {
       const refund = event.refund;
@@ -490,9 +493,9 @@ export async function applyPaymentEvent(event: PaymentEvent): Promise<"applied" 
         if (so.amountCents + (added ? refund.amountCents : 0) >= payment.amountCents) {
           await recordRefund(db, order, payment, refund, payment.refundAttempt, at);
         } else if (added) {
-          alerts.push([`payment-partial-refund:${refund.id}`, "Part of a card payment was refunded in the Stripe Dashboard. The order is unchanged", {
+          queued.push(await queueAlert(db, `payment-partial-refund:${refund.id}`, "Part of a card payment was refunded in the Stripe Dashboard. The order is unchanged", {
             orderId, restaurantId, refundId: refund.id, amountCents: refund.amountCents, paymentCents: payment.amountCents,
-          }]);
+          }));
         }
         if (added && feeRefunded <= 0 && payment.feeCents > 0) {
           log.info("payment.outside_refund_kept_fee", { orderId, refundId: refund.id });
@@ -530,7 +533,7 @@ export async function applyPaymentEvent(event: PaymentEvent): Promise<"applied" 
     }
     return "applied";
   });
-  for (const [key, message, fields] of alerts) await alert(key, message, fields);
+  await deliverQueuedAlerts(queued);
   return result;
 }
 

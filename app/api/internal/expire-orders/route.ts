@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { deliverQueuedAlerts } from "@/lib/alert-outbox";
 import { pool } from "@/lib/db";
 import { HttpError, handle, json } from "@/lib/http";
 import { pruneOrphanImages } from "@/lib/images";
@@ -17,6 +18,7 @@ export const POST = handle(async (req) => {
   const checkoutsReleased = await releaseAbandonedCheckouts();
   const refundsReconciled = await reconcilePendingRefunds();
   const imagesPruned = await pruneOrphanImages();
+  const alertsSent = await deliverQueuedAlerts();
   await pool.query("select record_order_worker_run()");
-  return json({ expired, checkoutsReleased, refundsReconciled, imagesPruned });
+  return json({ expired, checkoutsReleased, refundsReconciled, imagesPruned, alertsSent });
 });

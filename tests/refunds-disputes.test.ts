@@ -189,7 +189,7 @@ describe("a refund made in the Stripe Dashboard", () => {
     useStripe();
     await stripeClient();
     expect(await deliver("refund.created", outsideRefund(o, "re_unknown", 500))).toMatchObject({ result: "ignored" });
-    expect(alerts()).toContain("alert.payment-event-unmatched:refund");
+    expect(alerts()).toContainEqual(expect.stringMatching(/^alert\.payment-event-unmatched:refund:evt_/));
     expect(await ledger(o)).toEqual([]);
   });
 
@@ -199,9 +199,9 @@ describe("a refund made in the Stripe Dashboard", () => {
     useStripe();
     await stripeClient();
     await deliver("refund.created", outsideRefund(o, "re_pending", 500, "pending"));
-    expect(alerts()).not.toContain("alert.payment-event-unmatched:refund");
+    expect(alerts()).not.toContainEqual(expect.stringMatching(/^alert\.payment-event-unmatched:refund:evt_/));
     expect(await deliver("refund.created", { ...outsideRefund(o, "re_eur", 500), currency: "eur" })).toMatchObject({ result: "ignored" });
-    expect(alerts()).toContain("alert.payment-event-unmatched:refund");
+    expect(alerts()).toContainEqual(expect.stringMatching(/^alert\.payment-event-unmatched:refund:evt_/));
     expect(await ledger(o)).toEqual([]);
   });
 
@@ -210,10 +210,10 @@ describe("a refund made in the Stripe Dashboard", () => {
     useStripe();
     await stripeClient();
     expect(await deliver("refund.created", { ...outsideRefund(o, "re_nopi", 500), payment_intent: null })).toMatchObject({ result: "ignored" });
-    expect(alerts()).toContain("alert.payment-event-unmatched:refund");
+    expect(alerts()).toContainEqual(expect.stringMatching(/^alert\.payment-event-unmatched:refund:evt_/));
     vi.mocked(log.error).mockClear();
     expect(await deliver("refund.updated", { ...outsideRefund(o, "re_bad", 500), metadata: { refund_attempt: "zero" } })).toMatchObject({ result: "ignored" });
-    expect(alerts()).toContain("alert.payment-event-unmatched:refund");
+    expect(alerts()).toContainEqual(expect.stringMatching(/^alert\.payment-event-unmatched:refund:evt_/));
   });
 });
 
@@ -267,7 +267,7 @@ describe("a dispute", () => {
     useStripe();
     await stripeClient();
     expect(await deliver("charge.dispute.created", dispute(o, "dp_unknown", "needs_response"))).toMatchObject({ result: "ignored" });
-    expect(alerts()).toContain("alert.payment-event-unmatched:dispute");
+    expect(alerts()).toContainEqual(expect.stringMatching(/^alert\.payment-event-unmatched:dispute:evt_/));
   });
 
   it("raises an alert when Stripe gives no PaymentIntent, even through the charge", async () => {
@@ -276,7 +276,7 @@ describe("a dispute", () => {
     await stripeClient();
     vi.spyOn(stripe.charges, "retrieve").mockResolvedValue({ payment_intent: null } as unknown as Stripe.Response<Stripe.Charge>);
     expect(await deliver("charge.dispute.created", { ...dispute(o, "dp_nopi", "needs_response"), payment_intent: null })).toMatchObject({ result: "ignored" });
-    expect(alerts()).toContain("alert.payment-event-unmatched:dispute");
+    expect(alerts()).toContainEqual(expect.stringMatching(/^alert\.payment-event-unmatched:dispute:evt_/));
   });
 
   it("raises an alert when the order is found but the payment is not the one disputed", async () => {
@@ -285,7 +285,7 @@ describe("a dispute", () => {
     useStripe();
     await stripeClient();
     expect(await deliver("charge.dispute.created", { ...dispute(o, "dp_other", "needs_response"), payment_intent: "pi_someone_else" })).toMatchObject({ result: "ignored" });
-    expect(alerts()).toContain("alert.payment-event-unmatched:dispute");
+    expect(alerts()).toContainEqual(expect.stringMatching(/^alert\.payment-event-unmatched:dispute:evt_/));
   });
 
   it("finds the payment through the charge when Stripe leaves out the PaymentIntent", async () => {
@@ -300,6 +300,24 @@ describe("a dispute", () => {
 });
 
 describe("refund and dispute records", () => {
+  it("stay closed when an open update from the same second arrives last", async () => {
+    const o = await completedCardOrder();
+    intents.set(o.intent, { orderId: o.id });
+    useStripe();
+    await stripeClient();
+    const now = Math.floor(Date.now() / 1000);
+    await deliver("charge.dispute.created", dispute(o, "dp_tie", "needs_response"), now);
+    await deliver("charge.dispute.closed", dispute(o, "dp_tie", "lost"), now + 5);
+    // Stripe's timestamps are whole seconds: an update from the same second as the closing one, delivered after it.
+    await deliver("charge.dispute.updated", dispute(o, "dp_tie", "under_review"), now + 5);
+    const [row] = (await asOwner((c) => c.query("select status, closed_at from payment_disputes where provider_dispute_id = 'dp_tie'"))).rows;
+    expect(row).toMatchObject({ status: "lost", closed_at: expect.any(Date) });
+    // An open update from the same second still replaces another open state.
+    await deliver("charge.dispute.created", dispute(o, "dp_tie2", "warning_needs_response"), now);
+    await deliver("charge.dispute.updated", dispute(o, "dp_tie2", "warning_under_review"), now);
+    expect((await asOwner((c) => c.query("select status from payment_disputes where provider_dispute_id = 'dp_tie2'"))).rows[0].status).toBe("warning_under_review");
+  });
+
   it("get a closing alert, not an opening one, when Stripe first reports the dispute already closed", async () => {
     const o = await completedCardOrder();
     intents.set(o.intent, { orderId: o.id });
