@@ -40,6 +40,11 @@ export interface PaymentProvider {
   createAuthorization(input: AuthorizationInput): Promise<Authorization>;
   capture(providerPaymentId: string, connectedAccountId: string | null): Promise<void>;
   cancel(providerPaymentId: string, connectedAccountId: string | null): Promise<void>;
+  /**
+   * Cancels a payment the customer never finished. Answers "authorized" instead, and leaves the payment alone, when the
+   * card already went through (its webhook is late), so a real order is never released by mistake.
+   */
+  releaseUnpaid(providerPaymentId: string, connectedAccountId: string | null): Promise<"released" | "authorized">;
   /** Returns the whole payment to the customer, including Siamsil's application fee. */
   refund(input: RefundInput): Promise<Refund>;
   retrieveRefund?(id: string, connectedAccountId: string | null): Promise<Refund>;

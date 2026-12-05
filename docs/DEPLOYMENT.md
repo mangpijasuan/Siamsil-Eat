@@ -8,7 +8,7 @@ How Siamsil Restaurant runs in production. For a step-by-step launch, work throu
 | --- | --- | --- |
 | Web application | `next build`, then `next start` (port 3000) | Needs HTTPS in production |
 | Database | PostgreSQL 16 | Two roles: an owner for migrations and a restricted app role for runtime |
-| Order worker | `npm run worker:orders`, or a scheduler calling `POST /api/internal/expire-orders` every minute | Expires unanswered orders, reconciles refunds, purges expired data. Required |
+| Order worker | `npm run worker:orders`, or a scheduler calling `POST /api/internal/expire-orders` every minute | Expires unanswered orders, releases unpaid card checkouts, reconciles refunds, purges expired data. Required |
 | Email | Resend | Required in production: sign-in links are only sent by email |
 | Payments | Stripe Connect | Live keys only after the sandbox scenarios have passed and the founder approves |
 
