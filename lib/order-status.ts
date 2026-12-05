@@ -7,7 +7,7 @@ type Watched = {
   refundStatus: "pending" | "succeeded" | "failed" | null;
 };
 
-const FINAL = new Set(["completed", "declined", "expired", "cancelled", "payment_failed"]);
+const FINAL = new Set(["completed", "declined", "expired", "cancelled", "payment_failed", "abandoned"]);
 
 /**
  * True while something can still change for the guest: the order is moving, a card refund is in progress, or a pay-later

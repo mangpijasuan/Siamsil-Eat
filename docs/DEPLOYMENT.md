@@ -8,7 +8,7 @@ How Siamsil Restaurant runs in production. For a step-by-step launch, work throu
 | --- | --- | --- |
 | Web application | `next build`, then `next start` (port 3000) | Needs HTTPS in production |
 | Database | PostgreSQL 16 | Two roles: an owner for migrations and a restricted app role for runtime |
-| Order worker | `npm run worker:orders`, or a scheduler calling `POST /api/internal/expire-orders` every minute | Expires unanswered orders, reconciles refunds, purges expired data. Required |
+| Order worker | `npm run worker:orders`, or a scheduler calling `POST /api/internal/expire-orders` every minute | Expires unanswered orders, releases unpaid card checkouts, reconciles refunds, purges expired data. Required |
 | Email | Resend | Required in production: sign-in links are only sent by email |
 | Payments | Stripe Connect | Live keys only after the sandbox scenarios have passed and the founder approves |
 
@@ -17,6 +17,7 @@ How Siamsil Restaurant runs in production. For a step-by-step launch, work throu
 | Variable | Purpose |
 | --- | --- |
 | `DATABASE_URL` | App connection (restricted role). Row-level security applies to it |
+| `DB_POOL_MAX` | Optional. Database connections per app instance, 1 to 100, default 10. Keep the total across instances and the worker below PostgreSQL's `max_connections` |
 | `DATABASE_OWNER_URL` | Migrations and one-off scripts only. Never used at runtime |
 | `APP_DB_ROLE` | Name of the restricted role (`siamsil_app`) |
 | `APP_URL` | Public HTTPS address, used in sign-in links |

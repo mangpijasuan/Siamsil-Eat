@@ -10,6 +10,8 @@ import Checkout from "./Checkout";
 import { HelpSheet } from "../../t/help";
 import { ItemSheet, type CartLine, type Item, type Option, type Group } from "./ItemSheet";
 import { OrderAgain, rememberOrder } from "./OrderAgain";
+import { forgetPendingCart, markPendingCart } from "@/lib/pending-cart";
+import { snapshotOrder } from "@/lib/reorder";
 
 type Category = { id: string; name: string; items: Item[] };
 type Store = {
@@ -80,18 +82,25 @@ export default function Storefront({ slug, table }: { slug: string; table?: Tabl
   // Remember the cart on this device. Storage can be unavailable, so every access is guarded. A table's cart is kept
   // apart from the pickup cart.
   const cartKey = table ? `cart:${slug}:table` : `cart:${slug}`;
+  // The cart is only written back once it has been read, or the first render's empty cart would overwrite the saved one.
+  const [loadedCartKey, setLoadedCartKey] = useState<string | null>(null);
   useEffect(() => {
     try {
       const saved = localStorage.getItem(cartKey);
+      // Another restaurant's or table's cart must not carry over to a key with nothing saved.
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      if (saved) setCart(JSON.parse(saved));
-    } catch {}
+      setCart(saved ? JSON.parse(saved) : []);
+    } catch {
+      setCart([]);
+    }
+    setLoadedCartKey(cartKey);
   }, [cartKey]);
   useEffect(() => {
+    if (loadedCartKey !== cartKey) return;
     try {
       localStorage.setItem(cartKey, JSON.stringify(cart));
     } catch {}
-  }, [cart, cartKey]);
+  }, [cart, cartKey, loadedCartKey]);
 
   // The pickup time is worked out from what the server currently offers, not stored: if the chosen time stops being
   // offered, the earliest available one is used instead of a time the server would refuse. Seated guests do not pick.
@@ -498,7 +507,23 @@ export default function Storefront({ slug, table }: { slug: string; table?: Tabl
                     tipCents={tipCents}
                     totalCents={totalCents}
                     canOrder={canOrder && issues.length === 0 && !pricing}
-                    onClearCart={() => { if (!table) rememberOrder(slug, cart, (id) => items.get(id)?.name); setCart([]); }}
+                    onClearCart={() => {
+                      if (!table) rememberOrder(slug, cart, (id) => items.get(id)?.name);
+                      setCart([]);
+                      // Written now, not only by the effect, because the page is about to be left.
+                      try {
+                        localStorage.setItem(cartKey, "[]");
+                        forgetPendingCart(localStorage);
+                      } catch {}
+                    }}
+                    onCardRedirect={(orderToken) => {
+                      try {
+                        markPendingCart(localStorage, {
+                          token: orderToken, slug, cartKey, cart: JSON.stringify(cart),
+                          lastOrder: table ? null : snapshotOrder(cart, (id) => items.get(id)?.name),
+                        });
+                      } catch {}
+                    }}
                     promoCode={quote?.discountLabel ? promoCode : undefined}
                     table={table}
                   />
