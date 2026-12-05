@@ -285,3 +285,34 @@ export const pricingPlanChanges = pgTable("pricing_plan_changes", {
   note: text("note"),
   changedAt: timestamp("changed_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** One row per refund of a payment, however it was made. Reports read refunds from here. */
+export const paymentRefunds = pgTable("payment_refunds", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  restaurantId: uuid("restaurant_id").notNull(),
+  orderId: uuid("order_id").notNull(),
+  paymentId: uuid("payment_id").notNull(),
+  providerRefundId: text("provider_refund_id").notNull(),
+  amountCents: integer("amount_cents").notNull(),
+  feeRefundedCents: integer("fee_refunded_cents").notNull().default(0),
+  feeWaivedCents: integer("fee_waived_cents").notNull().default(0),
+  source: text("source").notNull(),
+  refundedAt: timestamp("refunded_at", { withTimezone: true }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** A card payment's dispute (chargeback), as Stripe last reported it. */
+export const paymentDisputes = pgTable("payment_disputes", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  restaurantId: uuid("restaurant_id").notNull(),
+  orderId: uuid("order_id").notNull(),
+  paymentId: uuid("payment_id").notNull(),
+  providerDisputeId: text("provider_dispute_id").notNull(),
+  amountCents: integer("amount_cents").notNull(),
+  reason: text("reason").notNull(),
+  status: text("status").notNull(),
+  openedAt: timestamp("opened_at", { withTimezone: true }).notNull(),
+  closedAt: timestamp("closed_at", { withTimezone: true }),
+  eventAt: timestamp("event_at", { withTimezone: true }).notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});

@@ -78,12 +78,15 @@ describe("report extras", () => {
     expect(shifted.previous.netChargedCents).toBe(shifted.previous.grossCents);
 
     // A refund made in that earlier week comes off the earlier week's sales, so "up or down" compares like with like.
-    const refunded = (await asOwner((c) => c.query("select order_id, o.total_cents from payments p join orders o on o.id = p.order_id where p.restaurant_id = $1 order by o.number limit 1", [a.restaurantId]))).rows[0];
+    // Reports read refunds from the refund ledger, so the refund is recorded there.
+    const refunded = (await asOwner((c) => c.query("select p.id, order_id, o.total_cents from payments p join orders o on o.id = p.order_id where p.restaurant_id = $1 order by o.number limit 1", [a.restaurantId]))).rows[0];
     await asOwner((c) => c.query("update payments set status = 'refunded', refund_status = 'succeeded', refunded_at = now() - interval '9 days' where order_id = $1", [refunded.order_id]));
+    await asOwner((c) => c.query("insert into payment_refunds (restaurant_id, order_id, payment_id, provider_refund_id, amount_cents, source, refunded_at) values ($1, $2, $3, 're_test', $4, 'siamsil', now() - interval '9 days')", [a.restaurantId, refunded.order_id, refunded.id, refunded.total_cents]));
     const afterRefund = await (await summary(req("GET", ownerToken, undefined, "http://localhost/x?days=7&compare=1"), {})).json();
     expect(afterRefund.previous.grossCents).toBe(shifted.previous.grossCents);
     expect(afterRefund.previous.netChargedCents).toBe(shifted.previous.grossCents - refunded.total_cents);
     await asOwner((c) => c.query("update payments set status = 'captured', refund_status = null, refunded_at = null where order_id = $1", [refunded.order_id]));
+    await asOwner((c) => c.query("delete from payment_refunds where payment_id = $1", [refunded.id]));
 
     await asOwner((c) => c.query("update orders set created_at = now() where restaurant_id = $1", [a.restaurantId]));
     await asOwner((c) => c.query("update payments set captured_at = now() where restaurant_id = $1", [a.restaurantId]));

@@ -9,6 +9,7 @@ import { alert } from "./alerts";
 import { HttpError, OperationalError } from "./http";
 import { log } from "./log";
 import { getProvider } from "./payments/provider";
+import { addFullRefund, addRefund, recordDispute, refundedSoFar } from "./refunds";
 import type { PaymentEvent, Refund } from "./payments/provider";
 import { asapPickup, orderingEnabled, pickupSlots, type Store } from "./storefront";
 
@@ -375,6 +376,9 @@ async function recordRefund(
     refundId: refund.id, refundAttempt: attempt, refundStatus: refund.status, refundCheckedAt: new Date(),
     refundedAt: succeeded ? at : null,
   }).where(eq(payments.id, payment.id));
+  // Siamsil's own refunds return the whole payment and its fee (refund_application_fee). Whatever an earlier partial
+  // refund already returned is not counted twice.
+  if (succeeded) await addFullRefund(db, payment, refund.id, payment.feeCents, "siamsil", at);
 
   if (refund.status !== "failed" && order.status !== "completed") {
     await db.update(orders).set({ status: "cancelled", cancelledAt: order.cancelledAt ?? at }).where(eq(orders.id, order.id));
@@ -425,30 +429,78 @@ export async function markGuestArrived(token: string, noteRaw?: string | null) {
 }
 
 export async function applyPaymentEvent(event: PaymentEvent): Promise<"applied" | "duplicate" | "ignored"> {
-  if (!event.restaurantId || !event.orderId) return "ignored";
+  if (!event.restaurantId || !event.orderId) {
+    // Money moved on a payment Siamsil cannot place. Never dropped silently.
+    if (event.type === "refund" || event.type === "dispute") {
+      await alert(`payment-event-unmatched:${event.type}`, "A Stripe refund or dispute could not be matched to an order", { eventId: event.eventId, type: event.type });
+    }
+    return "ignored";
+  }
   const orderId = event.orderId;
+  const restaurantId = event.restaurantId;
   const provider = await getProvider();
-  return withTenant(event.restaurantId, async (db) => {
+  // Alerts are sent once the transaction has committed, so a rolled-back event never raises one.
+  const alerts: [string, string, Record<string, string | number>][] = [];
+  const result = await withTenant(event.restaurantId, async (db): Promise<"applied" | "duplicate" | "ignored"> => {
     const seen = await db.execute(
       sql`insert into webhook_events (provider, event_id, type) values (${provider.name}, ${event.eventId}, ${event.type}) on conflict do nothing returning event_id`,
     );
     if (seen.rows.length === 0) return "duplicate";
 
+    // A refund or dispute whose order, account or payment does not match is money Siamsil cannot place: alert on it.
+    const unmatched = () => {
+      if (event.type === "refund" || event.type === "dispute") {
+        alerts.push([`payment-event-unmatched:${event.type}`, "A Stripe refund or dispute could not be matched to an order", { eventId: event.eventId, type: event.type }]);
+      }
+      return "ignored" as const;
+    };
     const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).for("update");
-    if (!order || (provider.name === "stripe" && event.account !== await paymentAccount(db, order))) return "ignored";
+    if (!order || (provider.name === "stripe" && event.account !== await paymentAccount(db, order))) return unmatched();
     // A request is waiting on the provider for this order; its outcome is recorded first, then this event is retried.
     if (paymentOperationInProgress(order)) throw new HttpError(503, "This order's payment is being updated. Retry this event.");
     const payment = await loadPayment(db, order.id);
     if (!payment) throw new HttpError(503, "The payment is still being registered. Retry this event.");
-    if (payment.provider !== provider.name || payment.providerPaymentId !== event.providerPaymentId) return "ignored";
+    if (payment.provider !== provider.name || payment.providerPaymentId !== event.providerPaymentId) return unmatched();
 
     const at = event.occurredAt ?? new Date();
-    if (event.type === "refund" && event.refund) {
+    if (event.type === "dispute" && event.dispute) {
+      const dispute = event.dispute;
+      const outcome = await recordDispute(db, payment, dispute, at);
+      const fields = { orderId, restaurantId, disputeId: dispute.id, amountCents: dispute.amountCents, reason: dispute.reason, status: dispute.status };
+      // The alert follows the dispute's status, not whether this was its first event: a dispute Stripe first reports
+      // already closed (or closed as a warning) gets a closing alert, never a "respond by the deadline" one.
+      const closed = ["won", "lost", "warning_closed"].includes(dispute.status);
+      if (outcome !== "stale" && closed) {
+        alerts.push([`payment-dispute-closed:${dispute.id}`, `A card payment dispute was closed: ${dispute.status}`, fields]);
+      } else if (outcome === "opened") {
+        alerts.push([`payment-dispute:${dispute.id}`, "A customer disputed a card payment. Respond in the Stripe Dashboard before the deadline", fields]);
+      }
+    } else if (event.type === "refund" && event.refund) {
       const refund = event.refund;
-      if (refund.attempt === null && (provider.name !== "stripe" || !event.account
-        || refund.status !== "succeeded" || refund.amountCents !== payment.amountCents)) return "ignored";
+      if (refund.attempt === null) {
+        if (provider.name !== "stripe" || !event.account || refund.status !== "succeeded") return "ignored";
+        if (!payment.capturedAt) throw new HttpError(503, "The capture is still being registered. Retry this event.");
+        // A refund made in the Stripe Dashboard, in full or in part. It is recorded as it happened, with the part of
+        // Siamsil's fee Stripe says it gave back.
+        const so = await refundedSoFar(db, payment.id);
+        const feeRefunded = refund.feeRefundedTotalCents === null ? 0 : Math.min(payment.feeCents, refund.feeRefundedTotalCents) - so.feeCents;
+        const added = await addRefund(db, payment, {
+          providerRefundId: refund.id, amountCents: refund.amountCents, feeRefundedCents: feeRefunded, source: "stripe_dashboard", at,
+        });
+        if (so.amountCents + (added ? refund.amountCents : 0) >= payment.amountCents) {
+          await recordRefund(db, order, payment, refund, payment.refundAttempt, at);
+        } else if (added) {
+          alerts.push([`payment-partial-refund:${refund.id}`, "Part of a card payment was refunded in the Stripe Dashboard. The order is unchanged", {
+            orderId, restaurantId, refundId: refund.id, amountCents: refund.amountCents, paymentCents: payment.amountCents,
+          }]);
+        }
+        if (added && feeRefunded <= 0 && payment.feeCents > 0) {
+          log.info("payment.outside_refund_kept_fee", { orderId, refundId: refund.id });
+        }
+        return "applied";
+      }
       if (!payment.capturedAt) throw new HttpError(503, "The capture is still being registered. Retry this event.");
-      await recordRefund(db, order, payment, refund, refund.attempt ?? payment.refundAttempt, at);
+      await recordRefund(db, order, payment, refund, refund.attempt, at);
     } else if (event.type === "captured") {
       if (!payment.capturedAt && !payment.refundedAt && payment.status !== "refunded") {
         await db.update(payments).set({ status: "captured", capturedAt: at, clientSecret: null }).where(eq(payments.id, payment.id));
@@ -478,6 +530,8 @@ export async function applyPaymentEvent(event: PaymentEvent): Promise<"applied" 
     }
     return "applied";
   });
+  for (const [key, message, fields] of alerts) await alert(key, message, fields);
+  return result;
 }
 
 export type Decision = "accept" | "decline" | "expire";
@@ -572,6 +626,8 @@ async function finishDecision(
       throw new HttpError(409, "Return the payment in person and confirm the refund before declining this order");
     }
     await db.update(payments).set({ status: "refunded", refundStatus: "succeeded", refundedAt: now }).where(eq(payments.id, manual.id));
+    // An in-person refund means Siamsil does not bill its fee for the order, as reports have always assumed.
+    await addFullRefund(db, manual, `in_person_${manual.id}`, order.feeCents, "in_person", now);
   }
   await db.update(orders).set({ status, decidedAt: now }).where(eq(orders.id, order.id));
   await returnPromoUse(db, order.promoId);
@@ -624,6 +680,7 @@ export async function cancelAcceptedOrder(
           throw new HttpError(409, "Return the payment in person and confirm the refund before cancelling this order");
         }
         await db.update(payments).set({ status: "refunded", refundStatus: "succeeded", refundedAt: now }).where(eq(payments.id, payment.id));
+        await addFullRefund(db, payment, `in_person_${payment.id}`, order.feeCents, "in_person", now);
       }
       await db.update(orders).set({ status: "cancelled", cancelledAt: now }).where(eq(orders.id, order.id));
       return { done: { status: "cancelled", refundStatus: null, refundInPerson: !!payment } };
