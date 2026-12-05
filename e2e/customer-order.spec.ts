@@ -57,3 +57,46 @@ test("the server refuses a dish whose required choice is missing", async ({ requ
   expect(res.status()).toBe(422);
   expect(JSON.stringify(await res.json())).toMatch(/Choose at least 1 for Protein/);
 });
+
+// A bank's card check (3D Secure) sends the browser away before the checkout can empty the cart, so the order page does it
+// when the guest comes back: only once the order is placed, and never after a failed payment.
+test("the order page empties the cart after a card payment that left for the bank, and keeps it if the payment failed", async ({ page, request }) => {
+  const menu = await (await request.get("/api/r/e2e-kitchen/menu")).json();
+  const dish = menu.categories.flatMap((c: { items: unknown[] }) => c.items).find((i: { name: string }) => i.name === "Noodle bowl");
+  const optionIds = [dish.modifierGroups[0].options[0].id];
+  const cart = JSON.stringify([{ itemId: dish.id, quantity: 1, optionIds, note: "" }]);
+
+  async function cardOrder(outcome: "authorized" | "failed") {
+    const res = await request.post("/api/r/e2e-kitchen/checkout", {
+      headers: { "Idempotency-Key": crypto.randomUUID() },
+      data: { items: [{ itemId: dish.id, quantity: 1, optionIds }], customer: { name: `Bank check ${outcome}`, phone: "918-555-0177" } },
+    });
+    expect(res.status()).toBe(201);
+    const { orderToken } = await res.json();
+    expect((await request.post("/api/dev/pay", { data: { orderToken, outcome } })).status()).toBe(200);
+    return orderToken as string;
+  }
+  // Stands in for the checkout just before the bank's check. Set from a plain same-site page, so no storefront is running
+  // that could save its own cart over this one.
+  async function leaveForBank(token: string) {
+    await page.goto("/api/live");
+    await page.evaluate(({ token, cart }) => {
+      localStorage.removeItem("steos:last-order:e2e-kitchen");
+      localStorage.setItem("cart:e2e-kitchen", cart);
+      localStorage.setItem("siamsil:pending-cart", JSON.stringify({ v: 1, savedAt: Date.now(), token, slug: "e2e-kitchen", cartKey: "cart:e2e-kitchen", cart, lastOrder: null }));
+    }, { token, cart });
+  }
+  const stored = () => page.evaluate(() => ({ cart: localStorage.getItem("cart:e2e-kitchen"), pending: localStorage.getItem("siamsil:pending-cart") }));
+
+  const failed = await cardOrder("failed");
+  await leaveForBank(failed);
+  await page.goto(`/order/${failed}`);
+  await expect(page.locator("main")).toContainText(/didn't go through/i);
+  await expect.poll(stored).toEqual({ cart, pending: null });
+
+  const paid = await cardOrder("authorized");
+  await leaveForBank(paid);
+  await page.goto(`/order/${paid}`);
+  await expect(page.locator("main")).toContainText(/kitchen/i);
+  await expect.poll(stored).toEqual({ cart: "[]", pending: null });
+});
