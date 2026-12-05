@@ -70,9 +70,8 @@ export async function replaceHours(db: Tx, restaurantId: string, periods: HoursP
   return getHours(db);
 }
 
-export async function getBranding(db: Tx, lock = false) {
-  const query = db.select({ branding: restaurants.branding }).from(restaurants);
-  const rows = lock ? await query.for("update") : await query;
+export async function getBranding(db: Tx) {
+  const rows = await db.select({ branding: restaurants.branding }).from(restaurants);
   if (!rows[0]) throw new HttpError(404, "Not found");
   return parseBranding(rows[0].branding);
 }
@@ -82,7 +81,15 @@ export async function updateBranding(db: Tx, restaurantId: string, edit: Brandin
   const problem = colorProblem(edit);
   if (problem) throw new HttpError(400, problem);
   // Locks the row from read to write, so a choice saved meanwhile (by a newer release) is not overwritten by this read.
-  const next = applyBrandingEdit(await getBranding(db, true), edit);
-  await db.update(restaurants).set({ branding: next }).where(eq(restaurants.id, restaurantId));
+  const [row] = await db.select({ branding: restaurants.branding }).from(restaurants).where(eq(restaurants.id, restaurantId)).for("update");
+  if (!row) throw new HttpError(404, "Not found");
+  const next = applyBrandingEdit(parseBranding(row.branding), edit);
+  // A design name from a newer release is not shown here, but it is kept, so rolling back through this release never
+  // loses an owner's choice. Only a plain name is kept; anything else stored there is dropped.
+  const stored = (row.branding as { template?: unknown } | null)?.template;
+  const keep = !next.template && typeof stored === "string" && /^[a-z][a-z0-9-]{0,39}$/.test(stored);
+  // Stored as written: the column's type only lists the names this release knows.
+  const branding = keep ? ({ ...next, template: stored } as unknown as typeof next) : next;
+  await db.update(restaurants).set({ branding }).where(eq(restaurants.id, restaurantId));
   return next;
 }

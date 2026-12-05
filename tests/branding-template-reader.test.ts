@@ -58,6 +58,22 @@ describe("an owner's branding save", () => {
   beforeAll(async () => { f = await createFixture("brand-template"); });
   afterAll(() => deleteFixture(f));
 
+  it("keeps a design name from a newer release, and drops anything that is not a plain name", async () => {
+    const save = async (template: unknown) => {
+      await asOwner((c) => c.query("update restaurants set branding = $2 where id = $1", [f.restaurantId, JSON.stringify({ ...branding, template })]));
+      const returned = await withTenant(f.restaurantId, (db) => updateBranding(db, f.restaurantId, edit));
+      const { rows } = await asOwner((c) => c.query("select branding from restaurants where id = $1", [f.restaurantId]));
+      return { returned, stored: rows[0].branding };
+    };
+    // Not shown or returned by this release, but still stored after the owner's save.
+    const future = await save("minimal");
+    expect(future.returned).not.toHaveProperty("template");
+    expect(future.stored).toEqual({ ...branding, template: "minimal", tagline: "Updated" });
+    for (const junk of [7, { name: "cafe" }, "Not a name", "x".repeat(41), ""]) {
+      expect((await save(junk)).stored).not.toHaveProperty("template");
+    }
+  });
+
   it("does not overwrite a design choice saved while it was running", async () => {
     await asOwner((c) => c.query("update restaurants set branding = $2 where id = $1", [f.restaurantId, JSON.stringify(branding)]));
     // A newer release saving a design holds the row; the owner's save starts meanwhile and must wait for it.
