@@ -144,6 +144,9 @@ export const orders = pgTable("orders", {
   requestFingerprint: text("request_fingerprint"),
   providerAccountId: text("provider_account_id"),
   expiryRetryAt: timestamp("expiry_retry_at", { withTimezone: true }),
+  /** The payment provider step this order is waiting on while no lock is held, and when it started. */
+  paymentOperation: text("payment_operation"),
+  paymentOperationAt: timestamp("payment_operation_at", { withTimezone: true }),
   publicTokenHash: text("public_token_hash").notNull(),
   acceptDeadline: timestamp("accept_deadline", { withTimezone: true }),
   decidedAt: timestamp("decided_at", { withTimezone: true }),
