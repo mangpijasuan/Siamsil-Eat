@@ -1,6 +1,28 @@
-# Siamsil Restaurant — branding and migration
+# Stire — branding and migration
 
-## Current decision
+## Current founder decision — 2026-11-28
+
+**Stire** is the approved commercial technology brand, replacing the previous Siamsil Restaurant branding direction. Use Stire, not STIRE, in public-facing names. Siamsil Technologies remains the parent company. The brand is inspired by "Siamsil Technologies Integrated Ecosystem"; it is a standalone name, not a strict acronym. Restaurant and retail do not limit its meaning.
+
+- Official pronunciation: STYRE (/staɪr/), one syllable, rhyming with fire; founder approved.
+- Tagline: One Ecosystem. Endless Possibilities.
+- Colors: French navy (#183153), gold (#D4AF37), white.
+- First commercial product: Stire Restaurant.
+- Integrated restaurant module identities: Stire POS, Stire KDS (Kitchen Display System), Stire Ordering. These are not separate subscriptions or claims of standalone availability.
+- Future portfolio: Stire Retail, Stire Inventory, Stire Web, Stire ERP, Stire Pay, Stire Trade, Stire Invest, Stire Cloud and Stire Intelligence. These are strategic directions, not claims of current availability. Financial products require separate architectural, legal and regulatory review; do not consolidate Olbos Trade or change payment behavior as part of this rebrand.
+- Preserve merchant branding, including Zogam Cafe. Keep optional "Powered by Stire" attribution off by default. Payments remain powered by Stripe.
+
+This founder decision supersedes the previous naming direction, including the Siamsil branding proposal in PR #50. It does not establish trademark clearance, legal registration, or approval of a final logo. Trademark, domain, external pronunciation usability and Stripe similarity checks remain pending before public commercial launch; internal rebranding may proceed.
+
+## Implementation and migration scope
+
+This document records the decision only. Application implementation is a separate focused change: reconcile existing branding PRs without overwriting unrelated work; audit references; update centralized `lib/branding.ts`, metadata, UI labels, email subjects, fee labels, brand assets, documentation and branding tests. Preserve historical release records and merchant identities. Run typecheck, tests, build and relevant browser regressions before requesting merge approval.
+
+The existing repository is `Siamsil-Restaurant`. Proposed future repository name: `Stire`; proposed platform and staging hosts: `stire.siamsil.org` and `stire-staging.siamsil.org`. These are not executed or verified. Keep the existing `steos-staging.siamsil.org` host, repository name, webhook endpoints, database and roles, `sr_session` cookie, browser storage keys, routes, environment variables, secrets, migrations, fee calculations and payment controls until separately approved changes. Plan compatibility, DNS/TLS, Coolify, Stripe webhook and rollback verification before any infrastructure migration. No production deployment or live payment activation is authorized by this document.
+
+After the branding implementation, resume storefront and checkout improvements and Zogam Cafe launch readiness. Do not let future portfolio expansion delay the restaurant pilot.
+
+## Previous decision (superseded)
 
 Siamsil Technologies is the corporate brand. Siamsil Restaurant is the first commercial industry product. Siamsil is the shared short brand; SROS and STEOS are historical names. Siamsil POS, Siamsil KDS (Kitchen Display System) and Siamsil Ordering are integrated module identities, not separately available products. Payments are powered by Stripe; Siamsil Pay is a future product name only. Siamsil Retail, Church, Safety, Language and Literature belong to the wider corporate vision, not this repository's active release scope.
 
