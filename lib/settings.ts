@@ -70,8 +70,9 @@ export async function replaceHours(db: Tx, restaurantId: string, periods: HoursP
   return getHours(db);
 }
 
-export async function getBranding(db: Tx) {
-  const rows = await db.select({ branding: restaurants.branding }).from(restaurants);
+export async function getBranding(db: Tx, lock = false) {
+  const query = db.select({ branding: restaurants.branding }).from(restaurants);
+  const rows = lock ? await query.for("update") : await query;
   if (!rows[0]) throw new HttpError(404, "Not found");
   return parseBranding(rows[0].branding);
 }
@@ -80,7 +81,8 @@ export async function getBranding(db: Tx) {
 export async function updateBranding(db: Tx, restaurantId: string, edit: BrandingEdit) {
   const problem = colorProblem(edit);
   if (problem) throw new HttpError(400, problem);
-  const next = applyBrandingEdit(await getBranding(db), edit);
+  // Locks the row from read to write, so a choice saved meanwhile (by a newer release) is not overwritten by this read.
+  const next = applyBrandingEdit(await getBranding(db, true), edit);
   await db.update(restaurants).set({ branding: next }).where(eq(restaurants.id, restaurantId));
   return next;
 }

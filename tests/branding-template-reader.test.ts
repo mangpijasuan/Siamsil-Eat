@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { withTenant } from "../lib/db";
+import { updateBranding } from "../lib/settings";
+import { asOwner, createFixture, deleteFixture, type Fixture } from "./helpers";
 import { applyBrandingEdit, hasBranding, parseBranding, STOREFRONT_TEMPLATES } from "../lib/restaurant-branding";
 
 // This release reads and keeps a restaurant's storefront design choice without showing or offering any design, so a
@@ -15,7 +18,7 @@ const edit = { color: "#17623b", colorDark: null, tagline: "Updated", featured: 
 
 describe("a restaurant's storefront design choice", () => {
   it("is read with all of its branding, for each of the ten designs", () => {
-    expect(STOREFRONT_TEMPLATES).toHaveLength(10);
+    expect(STOREFRONT_TEMPLATES).toEqual(["signature", "cafe", "express", "prestige", "heritage", "essential", "harvest", "urban", "hearth", "grand"]);
     for (const template of STOREFRONT_TEMPLATES) {
       expect(parseBranding({ ...branding, template })).toEqual({ ...branding, template });
     }
@@ -47,5 +50,27 @@ describe("a restaurant's storefront design choice", () => {
 
   it("does not by itself count as custom branding", () => {
     expect(hasBranding(parseBranding({ template: "signature" }))).toBe(false);
+  });
+});
+
+describe("an owner's branding save", () => {
+  let f: Fixture;
+  beforeAll(async () => { f = await createFixture("brand-template"); });
+  afterAll(() => deleteFixture(f));
+
+  it("does not overwrite a design choice saved while it was running", async () => {
+    await asOwner((c) => c.query("update restaurants set branding = $2 where id = $1", [f.restaurantId, JSON.stringify(branding)]));
+    // A newer release saving a design holds the row; the owner's save starts meanwhile and must wait for it.
+    await asOwner(async (c) => {
+      await c.query("begin");
+      await c.query("select 1 from restaurants where id = $1 for update", [f.restaurantId]);
+      const save = withTenant(f.restaurantId, (db) => updateBranding(db, f.restaurantId, edit));
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      await c.query("update restaurants set branding = $2 where id = $1", [f.restaurantId, JSON.stringify({ ...branding, template: "cafe" })]);
+      await c.query("commit");
+      await save;
+    });
+    const { rows } = await asOwner((c) => c.query("select branding from restaurants where id = $1", [f.restaurantId]));
+    expect(rows[0].branding).toEqual({ ...branding, template: "cafe", tagline: "Updated" });
   });
 });

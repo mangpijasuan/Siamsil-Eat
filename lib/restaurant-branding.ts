@@ -52,7 +52,10 @@ export const restaurantBrandingSchema = z
 export type RestaurantBranding = z.infer<typeof restaurantBrandingSchema>;
 export type ColorMode = z.infer<typeof mode>;
 
-/** Reads stored branding. Anything invalid means "no custom branding" rather than an error. */
+/**
+ * Reads stored branding. An invalid record means "no custom branding" rather than an error, with one exception: a design
+ * name this release does not know is dropped on its own, keeping the rest.
+ */
 export function parseBranding(raw: unknown): RestaurantBranding {
   const parsed = restaurantBrandingSchema.safeParse(raw ?? {});
   if (!parsed.success) return {};
