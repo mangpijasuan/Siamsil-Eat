@@ -37,7 +37,7 @@ This guide describes the application with every integration step in place: the a
   | Staff sign-in | `auth_issue_login`, `auth_exchange_login`, `auth_session_staff`, `auth_end_session`, `auth_find_staff` |
   | Public lookups | `public_restaurant_by_slug`, `public_order_by_token`, `public_table_by_token`, `public_image` |
   | Staff names for the table board | `tenant_staff_directory` returns display names only, and only for the current restaurant |
-  | Scheduled and shared work | `orders_past_deadline`, `stripe_refunds_due`, `purge_expired_runtime_data`, `prune_orphan_images`, `remove_unused_menu_image`, `record_order_worker_run`, `order_worker_is_healthy`, `touch_table`, `consume_request_budget` |
+  | Scheduled and shared work | `orders_past_deadline`, `checkouts_abandoned`, `stripe_refunds_due`, `purge_expired_runtime_data`, `prune_orphan_images`, `remove_unused_menu_image`, `record_order_worker_run`, `order_worker_is_healthy`, `touch_table`, `consume_request_budget` |
 
 - **Roles.** Owners manage the menu and photos, hours and ordering settings, floors and tables, promo codes, pricing and reports, and can cancel an order the kitchen already accepted. Staff run the kitchen, the table board and the till, mark dishes sold out, and can pause or resume ordering. A custom discount at the till is owner-only. Every other setting is owner-only too.
 - **Sign-in.** Staff receive a one-time email link. Opening it displays a confirmation page. Submitting the form exchanges the token for a session and sets an HTTP-only cookie, so an email scanner that opens the link cannot spend it. Login and session tokens are stored as hashes. The confirmation page is rendered by the server under a strict content policy, so it carries its own small stylesheet.
@@ -57,7 +57,7 @@ This guide describes the application with every integration step in place: the a
 
 ## Orders
 
-An order has a **type** (`pickup`, `dine_in` or `counter`) and a **payment mode** (`online`, or `pay_later` when the restaurant collects payment in person). Its **status** is one of `pending_payment`, `awaiting_acceptance`, `accepted`, `ready`, `completed`, `declined`, `cancelled`, `expired` or `payment_failed`. Money is recorded on a `payments` row, whose method is an online card, cash, the restaurant's own card machine, or other.
+An order has a **type** (`pickup`, `dine_in` or `counter`) and a **payment mode** (`online`, or `pay_later` when the restaurant collects payment in person). Its **status** is one of `pending_payment`, `awaiting_acceptance`, `accepted`, `ready`, `completed`, `declined`, `cancelled`, `expired`, `payment_failed` or `abandoned`. A card checkout the guest never pays for is released after 30 minutes: its PaymentIntent is cancelled, any promo code use it took is given back, and it becomes `abandoned`. If the card did go through and only the webhook is late, the order is left for the webhook and an alert is raised. Like `pending_payment`, `abandoned` orders never appear in staff lists or reports. Money is recorded on a `payments` row, whose method is an online card, cash, the restaurant's own card machine, or other.
 
 The database enforces the rules that keep the two payment modes apart, so they hold even if application code slips:
 
@@ -90,7 +90,7 @@ sequenceDiagram
     App->>DB: Record capture and order acceptance
 ```
 
-The server prices the cart and validates pickup eligibility; prices are never taken from the browser. A checkout retry recovers the saved order when its request fingerprint matches, and a reused key with a different order is refused. Stripe webhook handling verifies the signature, then records the event and applies its state transition in one database transaction. Once authorization is recorded, the kitchen has five minutes to accept. Declining or expiring an order releases its hold. The refund flow tracks pending in-app refunds until Stripe confirms the outcome.
+The server prices the cart and validates pickup eligibility; prices are never taken from the browser. A checkout retry recovers the saved order when its request fingerprint matches, and a reused key with a different order is refused. Stripe webhook handling verifies the signature, then records the event and applies its state transition in one database transaction. Once authorization is recorded, the kitchen has five minutes to accept. Declining or expiring an order releases its hold. The refund flow tracks pending in-app refunds until Stripe confirms the outcome. Stripe is never called while a database transaction is open: a short transaction checks the order and records which Stripe step it is waiting on (capture, hold release, refund or abandoned-checkout release), the call is made with no lock or connection held, and a second short transaction records the result. While that step is in progress, other actions on the order are refused with "try again in a moment" and Stripe webhooks for it are answered 503 so Stripe retries them. A step left behind by a crash goes stale after two minutes and can be repeated; every Stripe call has a fixed idempotency key, so repeating it never charges, releases or refunds twice. Each app instance uses at most `DB_POOL_MAX` database connections (default 10), and PostgreSQL ends any query after 15 seconds and any transaction left idle for 30.
 
 ### Dine-in and paying at the table
 
@@ -144,7 +144,7 @@ The dashboard headlines sales after refunds and compares them with the period ju
 
 ## Operations and scaling
 
-- **Background work.** Run the Node.js order worker under a supervisor or schedule the same HTTP request every minute. The worker requires HTTPS or a loopback address and a strong shared secret. The maintenance route expires orders past their deadline, reconciles pending Stripe refunds, removes unattached photos, purges expired sessions, login links and rate-limit records, and records a heartbeat. [Worker setup](../README.md#before-any-live-use)
+- **Background work.** Run the Node.js order worker under a supervisor or schedule the same HTTP request every minute. The worker requires HTTPS or a loopback address and a strong shared secret. The maintenance route expires orders past their deadline, releases card checkouts left unpaid for 30 minutes, reconciles pending Stripe refunds, removes unattached photos, purges expired sessions, login links and rate-limit records, and records a heartbeat. [Worker setup](../README.md#before-any-live-use)
 - **Health.** `GET /api/health` returns 503 when the database is unreachable, when the worker's heartbeat is more than five minutes old, when a card order is more than five minutes past its deadline, or, in production, when no trusted client-IP header is configured. Point an uptime monitor at it.
 - **Logs and alerts.** Logs are one JSON object per line, and fields that look personal or secret (tokens, email, phone, customer name, card) are redacted. Problems someone should look at now (a payment authorization, capture, hold release or refund failing; order expiry or refund reconciliation failing; a payment webhook failing; the sign-in email not sending; unexpected server errors) are logged and, when `ALERT_WEBHOOK_URL` is set, posted to it. Each alert key is sent at most once every 15 minutes, and unexpected errors are keyed by method and route, so an outage produces one message instead of hundreds. An unexpected error returns a request reference the user can quote.
 - **Shared state.** App instances share orders, sessions, rate limits and photos through PostgreSQL. Size database connection pools for the number of app instances and monitor connection usage as traffic grows.
@@ -166,6 +166,8 @@ The dashboard headlines sales after refunds and compares them with the period ju
 | `0014` | Promo codes, order discounts, the promotion each order used, and the staff member who entered a till order |
 | `0015` | Per-restaurant storefront branding (`restaurants.branding`), returned by the public storefront lookup; Zogam Cafe's look moved from code to data |
 | `0018` | Pickup guest arrival (`orders.arrived_at`, `arrived_note`) |
+| `0019` | The `abandoned` order status and the sweep that releases unpaid card checkouts |
+| `0020` | `orders.payment_operation`: the Stripe step an order is waiting on, so Stripe calls run with no lock held |
 | `0022` | Refund ledger (`payment_refunds`) and disputes (`payment_disputes`), backfilled from existing refunds |
 
 ## Known limits
