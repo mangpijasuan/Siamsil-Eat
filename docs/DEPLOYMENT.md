@@ -46,4 +46,14 @@ Existing names are kept as they are because production depends on them; see [REB
 - **Backups:** turn on scheduled database backups stored away from the database server, and restore one into an empty database at least once. Until a restore has worked, there is no backup.
 - **Logs and alerts:** logs are structured JSON with sensitive fields redacted; bearer tokens in sign-in and order paths should also be redacted in access logs.
 - **Rollback:** the previous application version can be redeployed. Migrations are one-way, so a migration that cannot be undone is called out in its pull request.
+- **Pricing plans:** restaurants request a plan at `/pricing`, which sends an alert. The founder applies it from a machine that has `DATABASE_OWNER_URL`:
+
+  ```bash
+  npm run pricing:plan -- list
+  npm run pricing:plan -- approve <request-id> --by "<your name>"
+  npm run pricing:plan -- decline <request-id> --by "<your name>"
+  npm run pricing:plan -- set <restaurant-slug> <plan> --by "<your name>" --note "<why>"
+  ```
+
+  A new plan applies to new orders only. The app cannot change a plan or fee, and every change is recorded in `pricing_plan_changes`.
 - **Never** use the fake payment provider, test Stripe keys or the owner connection string in a production runtime.
