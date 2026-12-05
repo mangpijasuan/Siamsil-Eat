@@ -29,7 +29,6 @@ export const restaurantBrandingSchema = z
   .object({
     template: storefrontTemplateSchema.optional(),
     colors: z.object({ light: mode, dark: mode.optional() }).strict().optional(),
-    template: z.literal("signature").optional(), // absent keeps the current storefront
     // The logo is shown as a white badge in a top bar. Files live in public/brands/.
     logo: z
       .object({
