@@ -1,9 +1,10 @@
 import crypto from "node:crypto";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { restaurants } from "../db/schema";
 import { SESSION_COOKIE, consumeLoginToken, requestLogin } from "../lib/auth";
 import { pool, withTenant } from "../lib/db";
+import { log } from "../lib/log";
 import { outbox } from "../lib/mailer";
 import { declinePlanRequest, pendingPlanRequests, setPricingPlan } from "../lib/pricing-admin";
 import { GET as getPricing, PUT as putPricing } from "../app/api/staff/pricing/route";
@@ -72,6 +73,35 @@ afterAll(async () => {
 });
 
 describe("an owner", () => {
+  it("tells the founder about each request through the alert outbox, sent once it commits", async () => {
+    const error = vi.spyOn(log, "error");
+    try {
+      const first = await (await requestPlan(req("POST", ownerToken, { plan: "model_a" }), ctx)).json();
+      const second = await (await requestPlan(req("POST", ownerToken, { plan: "founding" }), ctx)).json();
+      const keys = error.mock.calls.map(([event]) => event);
+      // One alert per request, keyed by the request, so the second is not folded into the first by the throttle.
+      expect(keys).toContain(`alert.pricing-plan-request:${first.pendingRequest.id}`);
+      expect(keys).toContain(`alert.pricing-plan-request:${second.pendingRequest.id}`);
+      // Sent, so nothing is left waiting in the outbox.
+      const left = await asOwner((c) => c.query("select count(*)::int as n from alert_outbox where key like 'pricing-plan-request:%' and fields->>'restaurantId' = $1", [a.restaurantId]));
+      expect(left.rows[0].n).toBe(0);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  it("raises no alert for a request that is refused", async () => {
+    const error = vi.spyOn(log, "error");
+    try {
+      expect((await requestPlan(req("POST", ownerToken, { plan: "model_b" }), ctx)).status).toBe(409);
+      expect(error.mock.calls.some(([event]) => String(event).startsWith("alert.pricing-plan-request:"))).toBe(false);
+      const left = await asOwner((c) => c.query("select count(*)::int as n from alert_outbox where fields->>'restaurantId' = $1", [a.restaurantId]));
+      expect(left.rows[0].n).toBe(0);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
   it("can no longer switch plans directly", async () => {
     const res = await putPricing(req("PUT", ownerToken, { plan: "model_a" }), ctx);
     expect(res.status).toBe(403);

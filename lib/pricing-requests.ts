@@ -1,6 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
 import { pricingPlanRequests, restaurants } from "../db/schema";
-import { alert } from "./alerts";
+import { deliverQueuedAlerts, queueAlert } from "./alert-outbox";
 import { withTenant } from "./db";
 import { HttpError } from "./http";
 import { PLANS, isPlanKey } from "./pricing";
@@ -62,11 +62,14 @@ export async function requestPlan(restaurantId: string, staffUserId: string, key
     const [row] = await db.insert(pricingPlanRequests)
       .values({ restaurantId, plan: key, currentPlan: r.plan, requestedBy: staffUserId })
       .returning();
-    return { row, name: r.name };
+    // The founder's alert is saved with the request, so it is sent even if the app stops right after this commits
+    // (lib/alert-outbox.ts). Each request has its own key, so one is never folded into another by the throttle.
+    const alertId = await queueAlert(db, `pricing-plan-request:${row.id}`, "A restaurant asked to change its pricing plan", {
+      restaurant: r.name, restaurantId, from: row.currentPlan, to: key, requestId: row.id,
+    });
+    return { row, alertId };
   });
-  await alert(`pricing-plan-request:${restaurantId}`, "A restaurant asked to change its pricing plan", {
-    restaurant: request.name, restaurantId, from: request.row.currentPlan, to: key, requestId: request.row.id,
-  });
+  await deliverQueuedAlerts([request.alertId]);
   return toRequest(request.row);
 }
 
