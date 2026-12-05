@@ -38,6 +38,11 @@ describe("parsing stored branding", () => {
       .toEqual({ logo: zogamBranding.logo, template, tagline: "New tagline" });
   });
 
+  it("does not count a template alone as custom branding, so the storefront keeps its standard look", () => {
+    for (const template of supportedTemplates) expect(hasBranding(parseBranding({ template }))).toBe(false);
+    expect(hasBranding(parseBranding({ template: "cafe", tagline: "Fresh daily" }))).toBe(true);
+  });
+
   it("ignores an unfamiliar template while retaining the entire valid brand", () => {
     expect(parseBranding({ ...zogamBranding, template: "future-layout" })).toEqual(zogamBranding);
   });
@@ -117,6 +122,24 @@ describe("through the database and the public storefront", () => {
   it("ignores branding that does not validate instead of failing the storefront", async () => {
     await asOwner((c) => c.query("update restaurants set branding = $2 where id = $1", [fixture.restaurantId, JSON.stringify({ colors: { light: { brand: "javascript:alert(1)" } } })]));
     expect(toPublicStore(await loadStore(slug)).restaurant.branding).toEqual({});
+  });
+
+  it("does not overwrite a template saved while an owner's branding save was running", async () => {
+    await asOwner((c) => c.query("update restaurants set branding = $2 where id = $1", [fixture.restaurantId, zogamBranding]));
+    // A newer release saving a template holds the row; the owner's save starts meanwhile and must wait for it.
+    await asOwner(async (c) => {
+      await c.query("begin");
+      await c.query("select 1 from restaurants where id = $1 for update", [fixture.restaurantId]);
+      const save = withTenant(fixture.restaurantId, (db) => updateBranding(db, fixture.restaurantId, {
+        color: zogamBranding.colors.light.brand, colorDark: zogamBranding.colors.dark.brand, tagline: "Updated", featured: [], search: false,
+      }));
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      await c.query("update restaurants set branding = $2 where id = $1", [fixture.restaurantId, { ...zogamBranding, template: "cafe" }]);
+      await c.query("commit");
+      await save;
+    });
+    const stored = (await asOwner((c) => c.query("select branding from restaurants where id = $1", [fixture.restaurantId]))).rows[0].branding;
+    expect(stored).toMatchObject({ template: "cafe", tagline: "Updated" });
   });
 
   it("preserves a newer template in storage when the older editor saves branding", async () => {

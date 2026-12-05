@@ -115,7 +115,8 @@ export function brandCss(branding: RestaurantBranding): string | null {
 }
 
 /** True when the storefront needs the branded wrapper at all. */
-export const hasBranding = (b: RestaurantBranding) => Object.keys(b).length > 0;
+// A design choice alone is not custom branding: until designs are offered it changes nothing on the page.
+export const hasBranding = (b: RestaurantBranding) => Object.keys(b).some((key) => key !== "template");
 
 // --- the owner's editor ----------------------------------------------------------------------------------------------
 
