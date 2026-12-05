@@ -46,7 +46,10 @@ begin
   if old.status <> 'pending' or new.status <> 'withdrawn'
      or new.id <> old.id or new.restaurant_id <> old.restaurant_id or new.plan <> old.plan
      or new.current_plan <> old.current_plan or new.requested_by is distinct from old.requested_by
-     or new.created_at <> old.created_at then
+     or new.created_at <> old.created_at
+     -- The record of who withdrew it, and when, is the app's to state only as the app states it.
+     or new.decided_by is null or new.decided_by not in ('owner', 'replaced by a new request')
+     or new.decided_at is null or new.decided_at not between now() - interval '1 minute' and now() + interval '1 minute' then
     raise exception 'A pricing plan request can only be withdrawn here' using errcode = 'insufficient_privilege';
   end if;
   return new;

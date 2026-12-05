@@ -50,6 +50,11 @@ export async function requestPlan(restaurantId: string, staffUserId: string, key
   if (!isPlanKey(key)) throw new HttpError(400, "Unknown plan");
   const plan = PLANS[key];
   if (plan.unavailable) throw new HttpError(409, `This plan is not available yet: ${plan.unavailable}`);
+  // A retry of a request already waiting (its response lost, say) returns it as it is: no new request, alert or use of
+  // the day's allowance. Checked again under the lock below, in case two arrive at once.
+  const waiting = await withTenant(restaurantId, (db) =>
+    db.select().from(pricingPlanRequests).where(and(eq(pricingPlanRequests.status, "pending"), eq(pricingPlanRequests.plan, key))));
+  if (waiting[0]) return toRequest(waiting[0]);
   if (!(await allow(`pricing-plan-request:${restaurantId}`, PLAN_REQUESTS_PER_DAY, 24 * 60 * 60_000))) {
     throw new HttpError(429, "Too many plan requests today. Try again tomorrow.");
   }
@@ -57,14 +62,17 @@ export async function requestPlan(restaurantId: string, staffUserId: string, key
     // Locks the restaurant row so two requests at once cannot both be pending.
     const [r] = await db.select({ plan: restaurants.pricingPlan, name: restaurants.name }).from(restaurants).for("update");
     if (r.plan === key) throw new HttpError(409, "This is already your plan");
+    const [same] = await db.select().from(pricingPlanRequests)
+      .where(and(eq(pricingPlanRequests.status, "pending"), eq(pricingPlanRequests.plan, key)));
+    if (same) return { row: same, name: r.name, repeated: true };
     await db.update(pricingPlanRequests).set({ status: "withdrawn", decidedAt: new Date(), decidedBy: "replaced by a new request" })
       .where(eq(pricingPlanRequests.status, "pending"));
     const [row] = await db.insert(pricingPlanRequests)
       .values({ restaurantId, plan: key, currentPlan: r.plan, requestedBy: staffUserId })
       .returning();
-    return { row, name: r.name };
+    return { row, name: r.name, repeated: false };
   });
-  await alert(`pricing-plan-request:${restaurantId}`, "A restaurant asked to change its pricing plan", {
+  if (!request.repeated) await alert(`pricing-plan-request:${restaurantId}`, "A restaurant asked to change its pricing plan", {
     restaurant: request.name, restaurantId, from: request.row.currentPlan, to: key, requestId: request.row.id,
   });
   return toRequest(request.row);
