@@ -1,11 +1,16 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { pool } from "../lib/db";
-import { brandCss, completeMode, contrast, hasBranding, inkOn, parseBranding } from "../lib/restaurant-branding";
+import { pool, withTenant } from "../lib/db";
+import { applyBrandingEdit, brandCss, completeMode, contrast, hasBranding, inkOn, parseBranding, STOREFRONT_TEMPLATES } from "../lib/restaurant-branding";
+import { updateBranding } from "../lib/settings";
 import { toPublicStore, loadStore } from "../lib/storefront";
 import { zogamBranding } from "../scripts/fixtures/zogam-cafe";
 import { asOwner, createFixture, deleteFixture, type Fixture } from "./helpers";
+
+const supportedTemplates = [
+  "signature", "cafe", "express", "prestige", "heritage", "essential", "harvest", "urban", "hearth", "grand",
+] as const;
 
 describe("parsing stored branding", () => {
   it("treats nothing, an empty object and garbage as the default look", () => {
@@ -20,6 +25,21 @@ describe("parsing stored branding", () => {
     expect(parsed.colors?.light.brand).toBe("#17623b");
     expect(parsed.logo?.src).toBe("/brands/zogam-cafe-badge.png");
     expect(hasBranding(parsed)).toBe(true);
+  });
+
+  it("recognizes every template supported by the rollout", () => {
+    expect(new Set(STOREFRONT_TEMPLATES)).toEqual(new Set(supportedTemplates));
+  });
+
+  it.each(supportedTemplates)("retains the %s template through the older owner editor", (template) => {
+    const branding = parseBranding({ ...zogamBranding, template });
+    expect(branding).toEqual({ ...zogamBranding, template });
+    expect(applyBrandingEdit(branding, { color: null, colorDark: null, tagline: "New tagline", featured: [], search: false }))
+      .toEqual({ logo: zogamBranding.logo, template, tagline: "New tagline" });
+  });
+
+  it("ignores an unfamiliar template while retaining the entire valid brand", () => {
+    expect(parseBranding({ ...zogamBranding, template: "future-layout" })).toEqual(zogamBranding);
   });
 
   it("drops everything when any part is invalid, so a bad row cannot half-apply or inject styles", () => {
@@ -97,5 +117,15 @@ describe("through the database and the public storefront", () => {
   it("ignores branding that does not validate instead of failing the storefront", async () => {
     await asOwner((c) => c.query("update restaurants set branding = $2 where id = $1", [fixture.restaurantId, JSON.stringify({ colors: { light: { brand: "javascript:alert(1)" } } })]));
     expect(toPublicStore(await loadStore(slug)).restaurant.branding).toEqual({});
+  });
+
+  it("preserves a newer template in storage when the older editor saves branding", async () => {
+    await asOwner((c) => c.query("update restaurants set branding = $2 where id = $1", [fixture.restaurantId, { ...zogamBranding, template: "future-layout" }]));
+    await withTenant(fixture.restaurantId, (db) => updateBranding(db, fixture.restaurantId, {
+      color: zogamBranding.colors.light.brand, colorDark: zogamBranding.colors.dark.brand, tagline: "Updated", featured: [], search: false,
+    }));
+    const stored = (await asOwner((c) => c.query("select branding from restaurants where id = $1", [fixture.restaurantId]))).rows[0].branding;
+    expect(stored).toMatchObject({ colors: zogamBranding.colors, logo: zogamBranding.logo, template: "future-layout", tagline: "Updated" });
+    expect(toPublicStore(await loadStore(slug)).restaurant.branding).not.toHaveProperty("template");
   });
 });

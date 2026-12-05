@@ -166,7 +166,7 @@ The dashboard headlines sales after refunds and compares them with the period ju
 | `0012` | Photos, and the cleanup that keeps a photo until its last dish stops using it |
 | `0013` | Floors, tables, guest requests, pay-later orders and manual payments, and the tenant staff directory |
 | `0014` | Promo codes, order discounts, the promotion each order used, and the staff member who entered a till order |
-| `0015` | Per-restaurant storefront branding (`restaurants.branding`), returned by the public storefront lookup; Zogam Cafe's look moved from code to data |
+| `0015` | Per-restaurant storefront branding (`restaurants.branding`), returned by the public storefront lookup. Zogam Cafe's look moved from code to data. The JSON supports an optional template name. An unfamiliar name is ignored when reading and preserved when saving other branding fields. |
 | `0018` | Pickup guest arrival (`orders.arrived_at`, `arrived_note`) |
 | `0019` | The `abandoned` order status and the sweep that releases unpaid card checkouts |
 | `0020` | `orders.payment_operation`: the Stripe step an order is waiting on, so Stripe calls run with no lock held |
