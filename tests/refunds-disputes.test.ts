@@ -246,14 +246,18 @@ describe("a dispute", () => {
     expect(await deliver("charge.dispute.created", dispute(o, "dp_1", "needs_response"), now)).toMatchObject({ result: "applied" });
     expect(await disputes()).toEqual([{ provider_dispute_id: "dp_1", status: "needs_response", amount_cents: o.amount, reason: "fraudulent", closed_at: null }]);
     expect(alerts()).toContain("alert.payment-dispute:dp_1");
-    expect((await report()).disputes).toEqual({ opened: 1, openedCents: o.amount, lost: 0, lostCents: 0, open: 1 });
+    const open = await report();
+    expect(open.disputes).toEqual({ opened: 1, openedCents: o.amount, lost: 0, lostCents: 0, open: 1 });
 
     await deliver("charge.dispute.closed", dispute(o, "dp_1", "lost"), now + 20);
     // An older update delivered late does not reopen it.
     await deliver("charge.dispute.updated", dispute(o, "dp_1", "under_review"), now + 10);
     expect(await disputes()).toEqual([expect.objectContaining({ status: "lost", closed_at: expect.any(Date) })]);
     expect(alerts()).toContain("alert.payment-dispute-closed:dp_1");
-    expect((await report()).disputes).toEqual({ opened: 1, openedCents: o.amount, lost: 1, lostCents: o.amount, open: 0 });
+    const lost = await report();
+    expect(lost.disputes).toEqual({ opened: 1, openedCents: o.amount, lost: 1, lostCents: o.amount, open: 0 });
+    // Only a lost dispute comes off "What you keep".
+    expect(lost.netEstimateCents).toBe(open.netEstimateCents - o.amount);
     // The order and payment are left as they were: the money is settled by Stripe, not by Siamsil.
     expect(await state(o)).toMatchObject({ order_status: "completed", payment_status: "captured" });
   });

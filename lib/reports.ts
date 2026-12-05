@@ -192,7 +192,9 @@ export async function buildReport(db: Tx, from: Date, to: Date): Promise<Report>
     // A refund costs the restaurant what it returned, less the tax in it (not income) and any of Siamsil's fee Stripe
     // gave back. A Dashboard refund that kept the fee costs the restaurant the whole amount.
     netEstimateCents: grossCents - taxCents - platformFeeCents - processingEstimateCents
-      - refunded.reduce((s, r) => s + r.amount - share(r, r.tax) - r.returned - r.waived, 0),
+      - refunded.reduce((s, r) => s + r.amount - share(r, r.tax) - r.returned - r.waived, 0)
+      // A lost dispute is money Stripe took back, counted in the period it closed. An open dispute is not a loss yet.
+      - lostDisputes.reduce((s, d) => s + d.amount, 0),
     // Sales after discounts, less the share of them that was refunded.
     netSalesCents: sum(paid, (o) => o.subtotal - o.discount) - refunded.reduce((s, r) => s + share(r, r.subtotal - r.discount), 0),
     netChargedCents: grossCents - refundedCents,
