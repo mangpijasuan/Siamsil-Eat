@@ -20,6 +20,34 @@ test.beforeEach(async ({ page }) => {
   await page.route(/\/api\/staff\/orders\?/, (route) => route.fulfill({ json: { orders: ORDERS, hasMore: false } }));
 });
 
+test("connection status follows the first order load, failure, and recovery", async ({ page }) => {
+  let releaseFirst!: () => void;
+  const firstRequest = new Promise<void>((resolve) => { releaseFirst = resolve; });
+  let response: "first" | "fail" | "ok" = "first";
+  await page.route(/\/api\/staff\/orders\?/, async (route) => {
+    const current = response;
+    if (current === "first") await firstRequest;
+    if (current === "fail") await route.fulfill({ status: 503, body: "Unavailable" });
+    else await route.fulfill({ json: { orders: ORDERS, hasMore: false } });
+  });
+
+  await page.goto("/kitchen");
+  await expect(page.locator(".kds-bar").getByRole("status")).toHaveText("Connecting");
+  await expect(page.locator(".kds-footer-status")).toHaveText("Connecting");
+  response = "ok";
+  releaseFirst();
+  await expect(page.locator(".kds-footer-status")).toHaveText("Connected");
+  await expect(page.locator(".kds-bar").getByRole("status")).toHaveText("Live");
+  response = "fail";
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(page.locator(".kds-footer-status")).toHaveText("Reconnecting");
+  await expect(page.getByText("Could not load orders. Retrying…")).toBeVisible();
+  response = "ok";
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(page.locator(".kds-footer-status")).toHaveText("Connected");
+  await expect(page.locator(".kds-bar").getByRole("status")).toHaveText("Live");
+});
+
 // Regression: on a phone the title was squeezed under the Live badge, the prep minutes wrapped to a second row, and on a tablet
 // in landscape the Accept label was crushed. Every control must be whole, on screen and clear of its neighbours.
 test("the kitchen header, tickets and buttons fit on every screen size", async ({ page }) => {
