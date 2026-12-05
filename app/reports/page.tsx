@@ -176,7 +176,7 @@ export default function Reports() {
                         <div className="kv"><span>Opened in this period</span><span>{report.disputes.opened} · {money(report.disputes.openedCents)}</span></div>
                         <div className="kv"><span>Lost in this period</span><span>{report.disputes.lost} · {money(report.disputes.lostCents)}</span></div>
                         <div className="kv"><span>Waiting for a response or decision</span><span>{report.disputes.open}</span></div>
-                        <p className="hint" style={{ marginTop: 8 }}>Respond to disputes in your Stripe dashboard before the deadline. Disputed amounts are not taken out of “What you keep”.</p>
+                        <p className="hint" style={{ marginTop: 8 }}>Respond to disputes in your Stripe dashboard before the deadline. A lost dispute is taken out of “What you keep” for the period it closed in; an open one is not. Stripe’s dispute fee is charged to your Stripe account and is not included here.</p>
                       </section>
                     )}
                     {(report.refunds.count > 0 || stopped > 0) && (
