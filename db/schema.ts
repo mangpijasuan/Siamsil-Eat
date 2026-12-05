@@ -258,6 +258,34 @@ export const promoCodes = pgTable("promo_codes", {
   ...timestamps,
 });
 
+export const pricingPlanRequests = pgTable("pricing_plan_requests", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  restaurantId: uuid("restaurant_id").notNull(),
+  plan: text("plan").notNull(),
+  currentPlan: text("current_plan").notNull(),
+  requestedBy: uuid("requested_by"),
+  status: text("status").notNull().default("pending"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  decidedAt: timestamp("decided_at", { withTimezone: true }),
+  decidedBy: text("decided_by"),
+});
+
+/** Written by a database trigger on every plan or fee change. The app can only read it. */
+export const pricingPlanChanges = pgTable("pricing_plan_changes", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  restaurantId: uuid("restaurant_id").notNull(),
+  fromPlan: text("from_plan").notNull(),
+  toPlan: text("to_plan").notNull(),
+  fromFeeBps: integer("from_fee_bps").notNull(),
+  toFeeBps: integer("to_fee_bps").notNull(),
+  fromFeeModel: text("from_fee_model").notNull(),
+  toFeeModel: text("to_fee_model").notNull(),
+  changedBy: text("changed_by").notNull(),
+  requestId: uuid("request_id"),
+  note: text("note"),
+  changedAt: timestamp("changed_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 /** One row per refund of a payment, however it was made. Reports read refunds from here. */
 export const paymentRefunds = pgTable("payment_refunds", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -287,32 +315,4 @@ export const paymentDisputes = pgTable("payment_disputes", {
   closedAt: timestamp("closed_at", { withTimezone: true }),
   eventAt: timestamp("event_at", { withTimezone: true }).notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-});
-
-export const pricingPlanRequests = pgTable("pricing_plan_requests", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  restaurantId: uuid("restaurant_id").notNull(),
-  plan: text("plan").notNull(),
-  currentPlan: text("current_plan").notNull(),
-  requestedBy: uuid("requested_by"),
-  status: text("status").notNull().default("pending"),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  decidedAt: timestamp("decided_at", { withTimezone: true }),
-  decidedBy: text("decided_by"),
-});
-
-/** Written by a database trigger on every plan or fee change. The app can only read it. */
-export const pricingPlanChanges = pgTable("pricing_plan_changes", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  restaurantId: uuid("restaurant_id").notNull(),
-  fromPlan: text("from_plan").notNull(),
-  toPlan: text("to_plan").notNull(),
-  fromFeeBps: integer("from_fee_bps").notNull(),
-  toFeeBps: integer("to_fee_bps").notNull(),
-  fromFeeModel: text("from_fee_model").notNull(),
-  toFeeModel: text("to_fee_model").notNull(),
-  changedBy: text("changed_by").notNull(),
-  requestId: uuid("request_id"),
-  note: text("note"),
-  changedAt: timestamp("changed_at", { withTimezone: true }).notNull().defaultNow(),
 });
