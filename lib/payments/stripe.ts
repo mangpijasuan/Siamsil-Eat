@@ -53,6 +53,24 @@ export class StripeProvider implements PaymentProvider {
     }
   }
 
+  async releaseUnpaid(id: string, account: string | null): Promise<"released" | "authorized"> {
+    const options = { stripeAccount: account ?? undefined };
+    const paid = (status: Stripe.PaymentIntent.Status) => status === "requires_capture" || status === "processing" || status === "succeeded";
+    const intent = await this.stripe.paymentIntents.retrieve(id, undefined, options);
+    if (paid(intent.status)) return "authorized";
+    if (intent.status === "canceled") return "released";
+    try {
+      await this.stripe.paymentIntents.cancel(id, { cancellation_reason: "abandoned" }, { ...options, idempotencyKey: `abandon-${id}` });
+    } catch (error) {
+      // The card may have gone through, or another cancel won, between the two calls.
+      const again = await this.stripe.paymentIntents.retrieve(id, undefined, options);
+      if (again.status === "canceled") return "released";
+      if (paid(again.status)) return "authorized";
+      throw error;
+    }
+    return "released";
+  }
+
   async refund(input: RefundInput): Promise<Refund> {
     const refund = await this.stripe.refunds.create({
       payment_intent: input.providerPaymentId,

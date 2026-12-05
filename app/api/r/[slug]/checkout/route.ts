@@ -1,5 +1,6 @@
 import { createCheckout } from "@/lib/orders";
 import { HttpError, handle, json } from "@/lib/http";
+import { limitPromoMisses } from "@/lib/promos";
 import { allow, clientIdentity } from "@/lib/ratelimit";
 import { loadStore, slugParam } from "@/lib/storefront";
 import { checkoutInput } from "@/lib/validation";
@@ -17,5 +18,6 @@ export const POST = handle(async (req, ctx) => {
   if (retryProof && !/^[A-Za-z0-9_-]{32,100}$/.test(retryProof)) throw new HttpError(400, "Invalid checkout session");
   const input = checkoutInput.parse(await req.json());
   const store = await loadStore(slug);
-  return json(await createCheckout(store, input, key, undefined, retryProof), 201, { "Cache-Control": "no-store" });
+  const result = await limitPromoMisses(ip, () => createCheckout(store, input, key, undefined, retryProof));
+  return json(result, 201, { "Cache-Control": "no-store" });
 });

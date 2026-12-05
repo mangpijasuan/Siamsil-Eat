@@ -46,6 +46,7 @@ const STATES: Record<string, Look> = {
   expired: { title: "The restaurant didn't respond in time", body: "You weren't charged. The hold on your card has been released.", icon: "clock", tone: "neutral", step: -1 },
   cancelled: { title: "Order cancelled", body: "If you were charged, a full refund is on its way to your card.", icon: "refund", tone: "neutral", step: -1 },
   payment_failed: { title: "Payment didn't go through", body: "You weren't charged. Go back to the menu to try again.", icon: "card", tone: "danger", step: -1 },
+  abandoned: { title: "Checkout timed out", body: "Payment wasn't finished, so you weren't charged. Go back to the menu to order again.", icon: "clock", tone: "neutral", step: -1 },
 };
 const STEPS = ["Placed", "Preparing", "Ready", "Picked up"];
 const DINE_IN_STEPS = ["Placed", "Preparing", "Ready", "Served"];
@@ -72,7 +73,7 @@ function dineInLook(order: Order, base: Look): Look {
       return base;
   }
 }
-const FINAL = new Set(["completed", "declined", "expired", "cancelled", "payment_failed"]);
+const FINAL = new Set(["completed", "declined", "expired", "cancelled", "payment_failed", "abandoned"]);
 
 /** A pickup guest tells the kitchen they have arrived, with an optional note about where to find them. */
 function ArrivalCard({ token, order, onArrived }: { token: string; order: Order; onArrived: (a: { arrivedAt: string; arrivedNote: string | null }) => void }) {
@@ -183,7 +184,7 @@ export default function OrderPage({ params }: { params: Promise<{ token: string 
   const refundMessage = order.refundStatus === "pending"
     ? "Your refund is processing."
     : order.refundStatus === "succeeded" ? "Your payment was refunded in full." : null;
-  const unpaidAtTable = dineIn && order.paymentMode === "pay_later" && !order.paid && !["declined", "cancelled", "expired", "payment_failed"].includes(order.status);
+  const unpaidAtTable = dineIn && order.paymentMode === "pay_later" && !order.paid && !["declined", "cancelled", "expired", "payment_failed", "abandoned"].includes(order.status);
 
   return (
     <main className="container container-sm page stack" style={{ "--gap": "16px" } as React.CSSProperties}>
