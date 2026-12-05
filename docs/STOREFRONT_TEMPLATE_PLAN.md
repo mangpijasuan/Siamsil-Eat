@@ -73,7 +73,7 @@ Confirming a decline with "release the payment hold"; an undo toast; elapsed aga
 | Header, footer, cart note | **Showing the address and phone, and an owner screen to edit them.** The data itself already exists | The location record already stores the address line, city, state, postal code and phone (`locations`), and receipts read the default location's. Reuse those fields; do not add restaurant-level copies, or the storefront and receipts will disagree. Today no screen or importer sets them (database only), and the storefront does not show them |
 | Hero | **Hero photo** and **headline and description copy** | Branding data has a logo, tagline and favorites. No hero or longer text |
 | Cards | **Dish labels** (Guest favorite, Vegetarian, Plant-based, House special) | `featured` gives favorites only. Dietary labels need item data from the owner and a decision on wording |
-| Template choice | **A template or layout field** | Branding data has none |
+| Template choice | **Owner selection, preview and public rendering** | `restaurants.branding.template` can store a supported layout name. Deploy that compatibility before enabling template selection. |
 | Open status | Real hours text such as "Open until 8:30 PM" | Hours exist; the sentence must be built from them and the time zone |
 | Tips copy | What tips are used for | The current checkout says "Tip for the kitchen". A restaurant-controlled sentence, so the wording matches what the restaurant does |
 

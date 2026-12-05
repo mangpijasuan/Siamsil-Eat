@@ -1,13 +1,16 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { pool } from "../lib/db";
+import { pool, withTenant } from "../lib/db";
 import { applyBrandingEdit, brandCss, completeMode, contrast, hasBranding, inkOn, parseBranding, STOREFRONT_TEMPLATES } from "../lib/restaurant-branding";
 import { updateBranding } from "../lib/settings";
-import { withTenant } from "../lib/db";
 import { toPublicStore, loadStore } from "../lib/storefront";
 import { zogamBranding } from "../scripts/fixtures/zogam-cafe";
 import { asOwner, createFixture, deleteFixture, type Fixture } from "./helpers";
+
+const supportedTemplates = [
+  "signature", "cafe", "express", "prestige", "heritage", "essential", "harvest", "urban", "hearth", "grand",
+] as const;
 
 describe("parsing stored branding", () => {
   it("treats nothing, an empty object and garbage as the default look", () => {
@@ -24,7 +27,11 @@ describe("parsing stored branding", () => {
     expect(hasBranding(parsed)).toBe(true);
   });
 
-  it.each(STOREFRONT_TEMPLATES)("retains the %s template through the older owner editor", (template) => {
+  it("recognizes every template supported by the rollout", () => {
+    expect(new Set(STOREFRONT_TEMPLATES)).toEqual(new Set(supportedTemplates));
+  });
+
+  it.each(supportedTemplates)("retains the %s template through the older owner editor", (template) => {
     const branding = parseBranding({ ...zogamBranding, template });
     expect(branding).toEqual({ ...zogamBranding, template });
     expect(applyBrandingEdit(branding, { color: null, colorDark: null, tagline: "New tagline", featured: [], search: false }))
