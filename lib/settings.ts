@@ -85,6 +85,7 @@ export async function updateBranding(db: Tx, restaurantId: string, edit: Brandin
   const next = applyBrandingEdit(parseBranding(row.branding), edit);
   // Older editors must preserve a choice written by a newer release, even if they cannot render it.
   const template = row.branding && typeof row.branding === "object" && "template" in row.branding ? row.branding.template : undefined;
-  await db.update(restaurants).set({ branding: typeof template === "string" ? { ...next, template } : next }).where(eq(restaurants.id, restaurantId));
+  const stored = edit.template === undefined && typeof template === "string" ? { ...next, template } : next;
+  await db.update(restaurants).set({ branding: stored }).where(eq(restaurants.id, restaurantId));
   return next;
 }

@@ -2,10 +2,12 @@
 
 import { useEffect, useMemo, useState, type CSSProperties, type FormEvent } from "react";
 import { Alert, Button, Skeleton, api } from "../ui";
-import { colorProblem, completeMode, deriveDark, type RestaurantBranding } from "@/lib/restaurant-branding";
+import { colorProblem, completeMode, deriveDark, STOREFRONT_TEMPLATES, type RestaurantBranding, type StorefrontTemplate } from "@/lib/restaurant-branding";
+import { storefrontDesigns } from "../r/[slug]/storefront-designs";
 
 type Dish = { name: string };
 type MenuCategory = { items: Dish[] };
+type OwnerBranding = RestaurantBranding & { templatePublishingEnabled: boolean };
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 const FALLBACK = "#1d4ed8";
@@ -26,9 +28,15 @@ export function StorefrontLook({ slug, toast }: { slug: string; toast: (message:
   const [tagline, setTagline] = useState("");
   const [search, setSearch] = useState(false);
   const [featured, setFeatured] = useState<string[]>([]);
+  const [template, setTemplate] = useState<StorefrontTemplate | null>(null);
+  const [savedTemplate, setSavedTemplate] = useState<StorefrontTemplate | null>(null);
+  const [canPublishTemplate, setCanPublishTemplate] = useState(false);
+  const [showPreview, setShowPreview] = useState(false);
   const [dishes, setDishes] = useState<string[]>([]);
 
   const fill = (b: RestaurantBranding, available: string[]) => {
+    setTemplate(b.template ?? null);
+    setSavedTemplate(b.template ?? null);
     setLogo(b.logo);
     setCustom(!!b.colors);
     if (b.colors) {
@@ -44,11 +52,12 @@ export function StorefrontLook({ slug, toast }: { slug: string; toast: (message:
   useEffect(() => {
     let live = true;
     void (async () => {
-      const [b, m] = await Promise.all([api<RestaurantBranding>("/api/staff/branding"), api<MenuCategory[]>("/api/staff/menu")]);
+      const [b, m] = await Promise.all([api<OwnerBranding>("/api/staff/branding?templateOptions=1"), api<MenuCategory[]>("/api/staff/menu")]);
       if (!live) return;
       if (!b.ok || !m.ok) return setLoadError("Could not load the storefront look");
       const names = [...new Set(m.data.flatMap((c) => c.items.map((i) => i.name)))];
       setDishes(names);
+      setCanPublishTemplate(b.data.templatePublishingEnabled);
       fill(b.data, names);
       setLoaded(true);
     })();
@@ -83,6 +92,7 @@ export function StorefrontLook({ slug, toast }: { slug: string; toast: (message:
         tagline: tagline.trim() || null,
         search,
         featured,
+        ...(canPublishTemplate && template !== savedTemplate ? { template } : {}),
       },
     });
     setSaving(false);
@@ -93,6 +103,7 @@ export function StorefrontLook({ slug, toast }: { slug: string; toast: (message:
   }
 
   const toggleDish = (name: string) => setFeatured((f) => (f.includes(name) ? f.filter((n) => n !== name) : f.length < MAX_FEATURED ? [...f, name] : f));
+  const previewPath = `/r/preview/${template ?? "current"}`;
 
   return (
     <form className="card stack" style={{ "--gap": "16px" } as CSSProperties} onSubmit={save} aria-labelledby="look">
@@ -109,6 +120,24 @@ export function StorefrontLook({ slug, toast }: { slug: string; toast: (message:
         <>
           {error && <Alert tone="danger">{error}</Alert>}
           {problem && <Alert tone="warning">{problem}</Alert>}
+          <fieldset className="stack" style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
+            <legend className="label">Storefront design</legend>
+            <p className="hint">{canPublishTemplate ? "Save your selection to publish it on your storefront." : "You can preview designs. Publishing is currently disabled."}</p>
+            <div className="grid-2">
+              {[null, ...STOREFRONT_TEMPLATES].map((id) => {
+                const design = id ? storefrontDesigns[id] : null;
+                return <label key={id ?? "current"} className="option row" style={{ cursor: "pointer", alignItems: "flex-start" }}>
+                  <input type="radio" name="storefront-template" checked={template === id} onChange={() => { setTemplate(id); setShowPreview(true); }} />
+                  <span><span className="strong">{design?.name ?? "Current layout"}</span><span className="subtle" style={{ display: "block" }}>{design?.description ?? "The standard storefront"}</span></span>
+                </label>;
+              })}
+            </div>
+            <div className="row wrap">
+              <Button type="button" onClick={() => setShowPreview(!showPreview)} aria-expanded={showPreview}>{showPreview ? "Hide preview" : "Preview design"}</Button>
+              <a className="btn" href={previewPath} target="_blank" rel="noreferrer">Open full preview</a>
+            </div>
+            {showPreview && <iframe title={`${template ? storefrontDesigns[template].name : "Current layout"} preview`} src={previewPath} style={{ width: "100%", height: 520, border: "1px solid var(--border)", borderRadius: 12 }} />}
+          </fieldset>
           <label className="row-between option" style={{ cursor: "pointer" }}>
             <span><span className="strong">Use my own colors</span><span className="subtle" style={{ display: "block" }}>Off means the standard look.</span></span>
             <span className="switch"><input type="checkbox" role="switch" checked={custom} onChange={(e) => setCustom(e.target.checked)} /><span /></span>
