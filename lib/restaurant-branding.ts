@@ -7,6 +7,12 @@ import { z } from "zod";
 
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 
+export const STOREFRONT_TEMPLATES = [
+  "signature", "cafe", "express", "prestige", "heritage", "essential", "harvest", "urban", "hearth", "grand",
+] as const;
+export const storefrontTemplateSchema = z.enum(STOREFRONT_TEMPLATES);
+export type StorefrontTemplate = z.infer<typeof storefrontTemplateSchema>;
+
 /** One color mode. Only `brand` is required; the rest are worked out from it when missing. */
 const mode = z
   .object({
@@ -21,6 +27,7 @@ const mode = z
 
 export const restaurantBrandingSchema = z
   .object({
+    template: storefrontTemplateSchema.optional(),
     colors: z.object({ light: mode, dark: mode.optional() }).strict().optional(),
     // The logo is shown as a white badge in a top bar. Files live in public/brands/.
     logo: z
@@ -41,9 +48,12 @@ export const restaurantBrandingSchema = z
 export type RestaurantBranding = z.infer<typeof restaurantBrandingSchema>;
 export type ColorMode = z.infer<typeof mode>;
 
-/** Reads stored branding. Anything invalid means "no custom branding" rather than an error. */
+/** An unknown presentation falls back to the current layout without hiding the restaurant's branding. */
 export function parseBranding(raw: unknown): RestaurantBranding {
-  const parsed = restaurantBrandingSchema.safeParse(raw ?? {});
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const { template, ...branding } = raw as Record<string, unknown>;
+  const parsedTemplate = storefrontTemplateSchema.safeParse(template);
+  const parsed = restaurantBrandingSchema.safeParse(parsedTemplate.success ? { ...branding, template: parsedTemplate.data } : branding);
   return parsed.success ? parsed.data : {};
 }
 
@@ -105,7 +115,8 @@ export function brandCss(branding: RestaurantBranding): string | null {
 }
 
 /** True when the storefront needs the branded wrapper at all. */
-export const hasBranding = (b: RestaurantBranding) => Object.keys(b).length > 0;
+// A design choice alone is not custom branding: until designs are offered it changes nothing on the page.
+export const hasBranding = (b: RestaurantBranding) => Object.keys(b).some((key) => key !== "template");
 
 // --- the owner's editor ----------------------------------------------------------------------------------------------
 
@@ -117,6 +128,7 @@ export const brandingEditSchema = z
     tagline: z.string().trim().max(120).nullable(),
     search: z.boolean(),
     featured: z.array(z.string().trim().min(1).max(80)).max(8),
+    template: storefrontTemplateSchema.nullable().optional(),
   })
   .strict();
 
@@ -142,6 +154,8 @@ const same = (a: string | undefined, b: string) => a !== undefined && a.toLowerC
  */
 export function applyBrandingEdit(current: RestaurantBranding, edit: BrandingEdit): RestaurantBranding {
   const next: RestaurantBranding = {};
+  const template = edit.template === undefined ? current.template : edit.template;
+  if (template) next.template = template;
   if (edit.color) {
     const light = same(current.colors?.light.brand, edit.color) ? current.colors!.light : { brand: edit.color.toLowerCase() };
     const dark = edit.colorDark ? (same(current.colors?.dark?.brand, edit.colorDark) ? current.colors!.dark! : { brand: edit.colorDark.toLowerCase() }) : undefined;

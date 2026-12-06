@@ -175,7 +175,11 @@ function OrderBlock({
           )}
           {canCancel &&
             (confirm === `cancel-${o.id}` ? (
-              <Button variant="danger" loading={busy === `cancel-${o.id}`} disabled={!!busy} onClick={() => run(`cancel-${o.id}`, () => api(`/api/staff/orders/${o.id}/cancel`, { method: "POST" }), `Order #${o.number} cancelled`)}>
+              <Button variant="danger" loading={busy === `cancel-${o.id}`} disabled={!!busy} onClick={() => run(`cancel-${o.id}`, () => api(`/api/staff/orders/${o.id}/cancel`, {
+                method: "POST",
+                // A paid pay-later order is refunded in person; the confirm button is staff saying they handed it back.
+                json: o.paymentMode === "pay_later" && o.paidAt ? { inPersonRefundReturned: true } : {},
+              }), `Order #${o.number} cancelled`)}>
                 {o.paymentMode === "online" ? `Refund ${money(o.totalCents)}?` : o.paidAt ? "Cancel and refund in person?" : "Cancel order?"}
               </Button>
             ) : (

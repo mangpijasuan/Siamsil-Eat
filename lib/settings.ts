@@ -80,7 +80,12 @@ export async function getBranding(db: Tx) {
 export async function updateBranding(db: Tx, restaurantId: string, edit: BrandingEdit) {
   const problem = colorProblem(edit);
   if (problem) throw new HttpError(400, problem);
-  const next = applyBrandingEdit(await getBranding(db), edit);
-  await db.update(restaurants).set({ branding: next }).where(eq(restaurants.id, restaurantId));
+  const [row] = await db.select({ branding: restaurants.branding }).from(restaurants).where(eq(restaurants.id, restaurantId)).for("update");
+  if (!row) throw new HttpError(404, "Not found");
+  const next = applyBrandingEdit(parseBranding(row.branding), edit);
+  // Older editors must preserve a choice written by a newer release, even if they cannot render it.
+  const template = row.branding && typeof row.branding === "object" && "template" in row.branding ? row.branding.template : undefined;
+  const stored = edit.template === undefined && typeof template === "string" ? { ...next, template } : next;
+  await db.update(restaurants).set({ branding: stored }).where(eq(restaurants.id, restaurantId));
   return next;
 }

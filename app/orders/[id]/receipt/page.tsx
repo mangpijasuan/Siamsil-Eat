@@ -4,6 +4,7 @@ import { use, useEffect, useState } from "react";
 import { Alert, Button, Skeleton, StaffTopbar, api, useMe } from "../../../ui";
 import { Icon } from "../../../icons";
 import { money } from "@/lib/format";
+import { receiptPaymentLabel } from "@/lib/receipt";
 
 type Receipt = {
   restaurant: { name: string; timezone: string; address: string[]; phone: string | null };
@@ -17,6 +18,8 @@ type Receipt = {
   paid: boolean;
   paidAt: string | null;
   paymentMethod: string | null;
+  paymentStatus: string | null;
+  refundStatus: string | null;
   subtotalCents: number;
   discountCents: number;
   discountLabel: string | null;
@@ -52,6 +55,7 @@ export default function ReceiptPage({ params, searchParams }: { params: Promise<
     }
   }, [r, print]);
 
+  const payment = r ? receiptPaymentLabel({ orderStatus: r.status, paidAt: r.paidAt, paymentStatus: r.paymentStatus, refundStatus: r.refundStatus }) : null;
   const when = r ? new Date(r.createdAt).toLocaleString("en-US", { timeZone: r.restaurant.timezone, month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }) : "";
 
   return (
@@ -89,7 +93,7 @@ export default function ReceiptPage({ params, searchParams }: { params: Promise<
             {r.tipCents > 0 && <div className="r-row"><span>Tip</span><span>{money(r.tipCents)}</span></div>}
             <hr className="r-rule" />
             <div className="r-row r-total"><span>TOTAL</span><span>{money(r.totalCents)}</span></div>
-            <div className="r-row"><span>{r.paid ? "Paid" : "Not paid yet"}</span><span>{r.paid && r.paymentMethod ? (METHOD[r.paymentMethod] ?? r.paymentMethod) : ""}</span></div>
+            <div className="r-row"><span>{payment?.label}</span><span>{payment?.showMethod && r.paymentMethod ? (METHOD[r.paymentMethod] ?? r.paymentMethod) : ""}</span></div>
             <hr className="r-rule" />
             <div className="r-center">Thank you!</div>
           </article>

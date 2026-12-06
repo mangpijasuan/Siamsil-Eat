@@ -137,7 +137,10 @@ describe("checkout", () => {
     const [first, second] = await Promise.all([placeOrder(a, slugA, 1, key), placeOrder(a, slugA, 1, key)]);
     expect(first.res.status).toBe(201);
     expect(second.body).toEqual(first.body);
-    expect(provider.calls.filter((call) => call.action === "authorize")).toHaveLength(1);
+    // Both requests may reach the provider (no lock is held while it is called); its idempotency key, the order id,
+    // makes them the same payment.
+    const authorized = new Set(provider.calls.filter((call) => call.action === "authorize").map((call) => call.id));
+    expect(authorized.size).toBe(1);
     await asOwner((c) => c.query("update restaurants set accepting_orders = false where id = $1", [a.restaurantId]));
     try {
       expect((await placeOrder(a, slugA, 1, key)).body).toEqual(first.body);
@@ -410,6 +413,7 @@ describe("kitchen workflow", () => {
   });
 
   it("reconciles a signed, full Dashboard refund once and preserves completed fulfillment", async () => {
+    // Partial Dashboard refunds and the fee Stripe returns are covered in refunds-disputes.test.ts.
     const { body } = await placeOrder();
     const orderId = await orderIdFor(body.order.number, a.restaurantId);
     await authorize(orderId, a.restaurantId);
@@ -435,21 +439,23 @@ describe("kitchen workflow", () => {
       const retrieve = vi.spyOn(stripe.paymentIntents, "retrieve").mockResolvedValue({
         amount_received: payment.amount_cents,
         metadata: { order_id: orderId, restaurant_id: a.restaurantId },
+        latest_charge: { application_fee: "fee_dashboard_fixture" },
       } as unknown as Stripe.Response<Stripe.PaymentIntent>);
-      const deliver = async (eventId: string, amount: number, source = account, created = now) => {
+      vi.spyOn(stripe.applicationFees, "retrieve").mockResolvedValue({ amount_refunded: 0 } as unknown as Stripe.Response<Stripe.ApplicationFee>);
+      const deliver = async (eventId: string, amount: number, source = account, created = now, status = "succeeded") => {
         const payload = JSON.stringify({
           id: eventId, type: "refund.updated", account: source, created,
-          data: { object: { id: "re_dashboard_fixture", payment_intent: payment.provider_payment_id, amount, currency: "usd", status: "succeeded", metadata: {} } },
+          data: { object: { id: "re_dashboard_fixture", payment_intent: payment.provider_payment_id, amount, currency: "usd", status, metadata: {} } },
         });
         const signature = stripe.webhooks.generateTestHeaderString({ payload, secret });
         return webhook(req("POST", { body: payload, headers: { "stripe-signature": signature } }), slugCtx(""));
       };
       const eventId = crypto.randomUUID();
-      expect(await (await deliver(crypto.randomUUID(), 100)).json()).toMatchObject({ handled: false });
+      expect(await (await deliver(crypto.randomUUID(), payment.amount_cents, account, now, "pending")).json()).toMatchObject({ handled: false });
       expect(await (await deliver(crypto.randomUUID(), payment.amount_cents, "acct_wrong")).json()).toMatchObject({ result: "ignored" });
       expect((await report()).refunds).toEqual(before);
       expect(await (await deliver(eventId, payment.amount_cents)).json()).toMatchObject({ result: "applied" });
-      expect(retrieve).toHaveBeenCalledWith(payment.provider_payment_id, undefined, { stripeAccount: account });
+      expect(retrieve).toHaveBeenCalledWith(payment.provider_payment_id, { expand: ["latest_charge"] }, { stripeAccount: account });
       expect(await (await deliver(eventId, payment.amount_cents)).json()).toMatchObject({ result: "duplicate" });
       await deliver(crypto.randomUUID(), payment.amount_cents, account, now + 1);
 
@@ -457,7 +463,8 @@ describe("kitchen workflow", () => {
       expect(result).toMatchObject({ status: "completed", refundStatus: "succeeded" });
       const history = await withTenant(a.restaurantId, (db) => listOrderHistory(db, { q: String(body.order.number) }));
       expect(history.orders).toMatchObject([{ status: "completed", refunded: true }]);
-      expect((await report()).refunds).toEqual({ count: before.count + 1, totalCents: before.totalCents + payment.amount_cents });
+      // The Dashboard refund kept Siamsil's fee (Stripe reported none of it refunded).
+      expect((await report()).refunds).toEqual({ count: before.count + 1, totalCents: before.totalCents + payment.amount_cents, feeRefundedCents: before.feeRefundedCents, feeWaivedCents: before.feeWaivedCents });
       const { rows: [stored] } = await asOwner((c) => c.query("select refund_id, refunded_at from payments where order_id = $1", [orderId]));
       expect(stored).toEqual({ refund_id: "re_dashboard_fixture", refunded_at: new Date(now * 1000) });
     } finally {

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { SESSION_COOKIE, consumeLoginToken, requestLogin } from "../lib/auth";
 import { pool } from "../lib/db";
 import { outbox } from "../lib/mailer";
@@ -99,6 +99,27 @@ describe("the owner's branding API", () => {
     expect(tooLight.status).toBe(400);
     expect((await tooLight.json()).error).toMatch(/too light/);
     expect((await (await getBranding(req("GET", ownerToken), ctx(""))).json()).tagline).toBe("Fresh daily");
+  });
+
+  it("publishes a validated template only when enabled and allows the owner to reset it", async () => {
+    const read = async () => (await (await publicMenu(req("GET", null), ctx(slugA))).json()).restaurant.branding;
+    vi.stubEnv("STOREFRONT_TEMPLATES_ENABLED", "false");
+    try {
+      expect((await save(ownerToken, { template: "cafe" })).status).toBe(409);
+      vi.stubEnv("STOREFRONT_TEMPLATES_ENABLED", "true");
+      expect((await save(staffToken, { template: "cafe" })).status).toBe(403);
+      expect((await save(ownerToken, { template: "cafe", tagline: "Welcome" })).status).toBe(200);
+      expect(await read()).toMatchObject({ template: "cafe", tagline: "Welcome" });
+      vi.stubEnv("STOREFRONT_TEMPLATES_ENABLED", "false");
+      expect((await save(ownerToken, { tagline: "Updated" })).status).toBe(200);
+      expect(await read()).toEqual({ tagline: "Updated" });
+      vi.stubEnv("STOREFRONT_TEMPLATES_ENABLED", "true");
+      expect(await read()).toMatchObject({ template: "cafe", tagline: "Updated" });
+      expect((await save(ownerToken, { template: null })).status).toBe(200);
+      expect(await read()).not.toHaveProperty("template");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("clears the look back to the default, and never touches another restaurant", async () => {
