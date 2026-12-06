@@ -18,7 +18,7 @@ Record evidence, date, verifier and release commit for each gate. All five must 
 | 4. Restaurant acceptance | Owner-approved menu and workflows on physical devices | 7–8 |
 | 5. Commercial launch | Entity, agreements, policies, live account approval, controlled live test and monitoring | 9–10 |
 
-Use [PRODUCT_ROADMAP.md](PRODUCT_ROADMAP.md) for sequencing and [DEPLOY_COOLIFY.md](DEPLOY_COOLIFY.md) for deployment. Pickup is the first commercial scope; QR/till are enabled only after their acceptance checks. Delivery and loyalty are deferred.
+Use [PRODUCT_ROADMAP.md](PRODUCT_ROADMAP.md) for sequencing, [DEPLOY_COOLIFY.md](DEPLOY_COOLIFY.md) for deployment and [STAGING_SANDBOX_CHECKLIST.md](STAGING_SANDBOX_CHECKLIST.md) as the run sheet for staging and the Stripe sandbox. Pickup is the first commercial scope; QR/till are enabled only after their acceptance checks. Delivery and loyalty are deferred.
 
 ## 0. Code is merged and checked
 
