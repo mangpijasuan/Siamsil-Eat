@@ -1,6 +1,6 @@
 "use client";
 
-import { brandCss, hasBranding, type RestaurantBranding } from "@/lib/restaurant-branding";
+import { brandCss, hasBranding, type RestaurantBranding, type StorefrontTemplate } from "@/lib/restaurant-branding";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../../icons";
 import { CustomerAppearanceControl } from "../../customer-appearance";
@@ -10,10 +10,16 @@ import Checkout from "./Checkout";
 import { HelpSheet } from "../../t/help";
 import { ItemSheet, type CartLine, type Item, type Option, type Group } from "./ItemSheet";
 import { OrderAgain, rememberOrder } from "./OrderAgain";
+import { forgetPendingCart, markPendingCart } from "@/lib/pending-cart";
+import { snapshotOrder } from "@/lib/reorder";
+import { storefrontDesigns } from "./storefront-designs";
+import { StorefrontHours } from "./storefront-hours";
+import type { HoursPeriod } from "@/lib/hours";
+import "./storefront-templates.css";
 
 type Category = { id: string; name: string; items: Item[] };
 type Store = {
-  restaurant: { name: string; timezone: string; taxRateBps: number; orderingOpen: boolean; openNow: boolean; asap: string | null; branding: RestaurantBranding };
+  restaurant: { name: string; timezone: string; taxRateBps: number; orderingOpen: boolean; openNow: boolean; asap: string | null; branding: RestaurantBranding; pickupHours?: HoursPeriod[] };
   categories: Category[];
 };
 type Quote = {
@@ -32,7 +38,7 @@ const TIPS = [0, 10, 15, 20];
 /** Set when a guest scanned a table's QR code: orders belong to that table and are paid now or later. */
 export type TableContext = { token: string; label: string; floorName: string | null; payLaterEnabled: boolean };
 
-export default function Storefront({ slug, table }: { slug: string; table?: TableContext }) {
+export default function Storefront({ slug, table, preview }: { slug: string; table?: TableContext; preview?: { template: StorefrontTemplate | null } }) {
   const [helpOpen, setHelpOpen] = useState(false);
   const [store, setStore] = useState<Store | null>(null);
   const [slots, setSlots] = useState<string[]>([]);
@@ -80,18 +86,26 @@ export default function Storefront({ slug, table }: { slug: string; table?: Tabl
   // Remember the cart on this device. Storage can be unavailable, so every access is guarded. A table's cart is kept
   // apart from the pickup cart.
   const cartKey = table ? `cart:${slug}:table` : `cart:${slug}`;
+  // The cart is only written back once it has been read, or the first render's empty cart would overwrite the saved one.
+  const [loadedCartKey, setLoadedCartKey] = useState<string | null>(null);
   useEffect(() => {
+    if (preview) return;
     try {
       const saved = localStorage.getItem(cartKey);
+      // Another restaurant's or table's cart must not carry over to a key with nothing saved.
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      if (saved) setCart(JSON.parse(saved));
-    } catch {}
-  }, [cartKey]);
+      setCart(saved ? JSON.parse(saved) : []);
+    } catch {
+      setCart([]);
+    }
+    setLoadedCartKey(cartKey);
+  }, [cartKey, preview]);
   useEffect(() => {
+    if (preview || loadedCartKey !== cartKey) return;
     try {
       localStorage.setItem(cartKey, JSON.stringify(cart));
     } catch {}
-  }, [cart, cartKey]);
+  }, [cart, cartKey, loadedCartKey, preview]);
 
   // The pickup time is worked out from what the server currently offers, not stored: if the chosen time stops being
   // offered, the earliest available one is used instead of a time the server would refuse. Seated guests do not pick.
@@ -250,7 +264,7 @@ export default function Storefront({ slug, table }: { slug: string; table?: Tabl
 
   const { restaurant } = store;
   // Seated guests do not need pickup times or opening hours; they only need the kitchen to be taking orders.
-  const canOrder = restaurant.orderingOpen && (!!table || !!pickup);
+  const canOrder = !preview && restaurant.orderingOpen && (!!table || !!pickup);
   // A section shows big photo cards only when most of its dishes have a photo. Otherwise it is a clean list, with a small
   // photo on the dishes that have one, so a menu that is still gaining photos never fills up with empty grey tiles.
   const photoRich = (items: { imageUrl?: string | null }[]) => items.some((i) => i.imageUrl) && items.filter((i) => i.imageUrl).length * 2 >= items.length;
@@ -259,11 +273,14 @@ export default function Storefront({ slug, table }: { slug: string; table?: Tabl
   const totalCents = quote ? quote.totalCents + tipCents : null;
   const query = search.trim().toLowerCase();
   const brand = restaurant.branding;
-  const css = brandCss(brand);
+  const template = preview ? preview.template : brand.template;
+  const design = template ? storefrontDesigns[template] : null;
+  const css = brandCss(design && !brand.colors ? { colors: { light: { brand: design.accent, bg: design.page } } } : brand);
   const categories = brand.search && query ? store.categories.map((c) => ({ ...c, items: c.items.filter((i) => `${i.name} ${i.description ?? ""} ${c.name}`.toLowerCase().includes(query)) })).filter((c) => c.items.length) : store.categories;
   const featured = brand.featured?.length && !query ? brand.featured.map((name) => [...items.values()].find((i) => i.name === name)).filter((i): i is Item => !!i && i.available) : [];
   // Use only the restaurant's own uploaded photography; a missing photo never becomes a misleading stock image.
-  const heroPhoto = (brand.featured ?? []).map((name) => [...items.values()].find((i) => i.name === name && i.imageUrl)).find(Boolean)?.imageUrl;
+  const featuredPhoto = (brand.featured ?? []).map((name) => [...items.values()].find((i) => i.name === name && i.imageUrl)).find(Boolean)?.imageUrl;
+  const heroPhoto = featuredPhoto || (design ? [...items.values()].find((item) => item.available && item.imageUrl)?.imageUrl : null);
 
   const status = !restaurant.orderingOpen
     ? { tone: "badge-warning", label: "Ordering paused", detail: "Online ordering is paused right now. Please check back soon." }
@@ -276,7 +293,7 @@ export default function Storefront({ slug, table }: { slug: string; table?: Tabl
         : { tone: "badge", label: "Closed", detail: "No pickup times are available right now." };
 
   return (
-    <div className={`storefront-v2${hasBranding(brand) ? " rb-store" : ""}`}>
+    <div className={`storefront-v2${design || hasBranding(brand) ? " rb-store" : ""}${template === "signature" ? " storefront-signature" : ""}`} data-storefront-template={template || undefined} data-hero-layout={design?.hero} data-menu-layout={design?.menu}>
       {css && <style>{css}</style>}
       <div className="rb-top"><div className="container rb-top-inner">
         {brand.logo ? <a href="#rb-menu" className="rb-brand" aria-label={`${restaurant.name} menu`}><img src={brand.logo.src} width={brand.logo.width} height={brand.logo.height} alt={brand.logo.alt} /></a> : <a href="#rb-menu" className="store-v2-wordmark">{restaurant.name}</a>}
@@ -334,7 +351,7 @@ export default function Storefront({ slug, table }: { slug: string; table?: Tabl
 
       <div className="container store-layout">
         <main id="rb-menu">
-          {!table && <OrderAgain slug={slug} items={items} names={itemNames} cartEmpty={cart.length === 0} onAdd={addMany} />}
+          {!table && !preview && <OrderAgain slug={slug} items={items} names={itemNames} cartEmpty={cart.length === 0} onAdd={addMany} />}
           {brand.search && <div className="rb-search"><label htmlFor="rb-search">Explore the menu</label><div className="rb-search-field"><Icon name="search" size={20} /><input id="rb-search" className="input" placeholder="Search dishes or ingredients" value={search} onChange={(e) => setSearch(e.target.value)} />{search && <Button size="sm" variant="ghost" onClick={() => setSearch("")}>Clear</Button>}</div></div>}
           {featured.length > 0 && <section className="rb-featured" aria-label="Featured dishes"><h2>Explore our favorites</h2><div className="rb-featured-grid">{featured.map((item) => <button key={item.id} className="rb-feature-card" disabled={!canOrder} onClick={() => setPicking(item)}>{item.imageUrl && <img src={item.imageUrl} alt="" loading="lazy" />}<span>{item.name}</span><strong>{money(item.priceCents)}</strong>{canOrder && <span className="rb-feature-action">Choose options <Icon name="plus" size={16} /></span>}</button>)}</div></section>}
           {brand.search && query && categories.length === 0 && <div className="empty"><p>No dishes match your search.</p><Button onClick={() => setSearch("")}>See all dishes</Button></div>}
@@ -345,10 +362,10 @@ export default function Storefront({ slug, table }: { slug: string; table?: Tabl
             </div>
           )}
           {categories.map((category) => {
-            const hasPhotos = photoRich(category.items);
+            const hasPhotos = design?.menu !== "rows" && design?.menu !== "compact" && photoRich(category.items);
             return (
             <section key={category.id} id={`cat-${category.id}`} data-category={category.id} className="menu-section" aria-labelledby={`h-${category.id}`}>
-              <h2 id={`h-${category.id}`} className="menu-heading">{category.name}<span className="menu-count">{category.items.length}</span></h2>
+              <h2 id={`h-${category.id}`} className="menu-heading">{category.name}{!template && <span className="menu-count">{category.items.length}</span>}</h2>
               <div className={`menu-grid ${hasPhotos ? "photos" : "rows"}`}>
                 {category.items.map((item) => {
                   const inCart = countByItem.get(item.id) ?? 0;
@@ -410,7 +427,7 @@ export default function Storefront({ slug, table }: { slug: string; table?: Tabl
               <div className="empty">
                 <Icon name="bag" size={32} />
                 <p className="strong">Your order is empty.</p>
-                <p className="small">{canOrder ? "Tap an item to add it." : status.detail}</p>
+                <p className="small">{preview ? "Ordering is disabled in preview." : canOrder ? "Tap an item to add it." : status.detail}</p>
               </div>
             ) : (
               <>
@@ -498,7 +515,23 @@ export default function Storefront({ slug, table }: { slug: string; table?: Tabl
                     tipCents={tipCents}
                     totalCents={totalCents}
                     canOrder={canOrder && issues.length === 0 && !pricing}
-                    onClearCart={() => { if (!table) rememberOrder(slug, cart, (id) => items.get(id)?.name); setCart([]); }}
+                    onClearCart={() => {
+                      if (!table) rememberOrder(slug, cart, (id) => items.get(id)?.name);
+                      setCart([]);
+                      // Written now, not only by the effect, because the page is about to be left.
+                      try {
+                        localStorage.setItem(cartKey, "[]");
+                        forgetPendingCart(localStorage);
+                      } catch {}
+                    }}
+                    onCardRedirect={(orderToken) => {
+                      try {
+                        markPendingCart(localStorage, {
+                          token: orderToken, slug, cartKey, cart: JSON.stringify(cart),
+                          lastOrder: table ? null : snapshotOrder(cart, (id) => items.get(id)?.name),
+                        });
+                      } catch {}
+                    }}
                     promoCode={quote?.discountLabel ? promoCode : undefined}
                     table={table}
                   />
@@ -510,6 +543,19 @@ export default function Storefront({ slug, table }: { slug: string; table?: Tabl
           {cart.length === 0 && <div className="store-v2-cart-footer"><Button variant="primary" size="lg" block disabled>Checkout</Button></div>}
         </aside>
       </div>
+
+      {template && !table && (
+        <footer className="store-template-footer">
+          <div className="container store-template-footer-inner">
+            <div className="stack">
+              <strong>{restaurant.name}</strong>
+              <span>{status.detail}</span>
+              <a href="#rb-menu">Back to menu</a>
+            </div>
+            <StorefrontHours periods={restaurant.pickupHours ?? []} />
+          </div>
+        </footer>
+      )}
 
       {!cartOpen && (
         <div className="cart-bar">

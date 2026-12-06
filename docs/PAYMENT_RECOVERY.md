@@ -21,7 +21,7 @@ Every minute the worker (`POST /api/internal/expire-orders`) also asks the provi
 
 | Setting | Value | Where |
 | --- | --- | --- |
-| Grace before the first question (the normal webhook usually arrives in seconds) | 2 minutes | `pending_payments_due` (migration 0019) |
+| Grace before the first question (the normal webhook usually arrives in seconds) | 2 minutes | `pending_payments_due` (migration 0024) |
 | A late authorization is still sent to the kitchen up to | 10 minutes after the order was placed | `REVIVE_WINDOW_MS` in `lib/orders.ts` |
 | Asked again no sooner than | 1 minute | `pending_payments_due` |
 | Orders older than this are no longer asked about | 24 hours | `pending_payments_due` |
@@ -40,7 +40,7 @@ The order and payment state changes go through the same function the real webhoo
 | Situation | Result | Test |
 | --- | --- | --- |
 | The real webhook arrives while recovery is asking the provider | The webhook wins. Recovery re-checks under the order lock, finds the order already with the kitchen, and leaves the hold alone | "leaves the hold with the kitchen when the real webhook lands while the provider is being asked" |
-| The real webhook arrives while a release is in progress | It waits for the order lock, then finds a cancelled order and a released hold and does nothing | "makes a webhook that lands in the middle of a release wait…" |
+| The real webhook arrives while a release is in progress | The release has claimed the order's payment step (the provider is called with no lock held), so the webhook is answered 503 and Stripe retries it; the retry finds a cancelled order and a released hold and does nothing | "makes a webhook that lands in the middle of a release wait…" |
 | The webhook arrives after a release | Refused ("ignored"); the order stays cancelled | "stays cancelled if the authorization webhook arrives after the hold was released" |
 | The webhook arrives after recovery | Answered, changes nothing, deadline unchanged | "is recovered once however often the sweep runs…" |
 | Two sweeps at once | At most one recovery | "is recovered once when two sweeps run at the same moment" |
@@ -49,14 +49,14 @@ The order and payment state changes go through the same function the real webhoo
 
 ## What it does not do
 
-- It does not touch a payment the guest has not finished: an abandoned checkout stays `pending_payment` (it holds no money and is hidden from the Orders list, as before).
+- It does not touch a payment the guest has not finished. Those are released after 30 minutes by the abandoned-checkout sweep (`releaseAbandonedCheckouts`, migration 0019), which never cancels a held card. An order another request is already updating with the provider is skipped and looked at again on a later run.
 - It stops asking after 24 hours. A hold that old is left to expire at the card network.
 - It does not recover a missed *failed* payment event, a missed *capture* confirmation after acceptance, or a missed refund event. Refunds already have their own reconciliation.
 - It does not tell the guest by email or text. That needs the order notifications that are not built yet.
 
 ## Releasing this change
 
-1. **Run migration 0019 before the new code takes traffic** (`npm run db:migrate`, as in [DEPLOYMENT.md](DEPLOYMENT.md)). The new code reads a column and a function that the migration creates. Deploying the code first would make every worker run fail, the same mistake that broke the Orders page when 0018 was missing.
+1. **Run migration 0024 before the new code takes traffic** (`npm run db:migrate`, as in [DEPLOYMENT.md](DEPLOYMENT.md)). The new code reads a column and a function that the migration creates. Deploying the code first would make every worker run fail, the same mistake that broke the Orders page when 0018 was missing.
 2. Deploy. Check `/api/health` is ok and the worker is running.
 3. Test mode only until the founder approves otherwise.
 
@@ -85,4 +85,3 @@ Record what you saw, with payment ids, in [LAUNCH_EVIDENCE.md](LAUNCH_EVIDENCE.m
 - **The 10-minute window.** Longer sends older orders to a kitchen that may have forgotten them; shorter releases the hold of a guest who is still waiting. Ten minutes is a starting point.
 - **Telling the guest** when a hold is released (needs email or text).
 - **Whether a released hold should show in Orders** as Cancelled. It does today, which is useful for the owner but can look odd.
-- **Abandoned checkouts:** whether to cancel their payments after some hours.

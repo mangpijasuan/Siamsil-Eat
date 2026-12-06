@@ -295,15 +295,17 @@ describe("a payment whose authorization webhook never arrived", () => {
     expect(await rowOf(id)).toMatchObject({ status: "accepted", pay: "captured" });
   });
 
-  it("makes a webhook that lands in the middle of a release wait, then find the order already cancelled", async () => {
+  it("asks a webhook that lands in the middle of a release to retry, and the retry finds the order already cancelled", async () => {
     const { id } = await missedWebhook(40);
-    let late: Promise<Response> | undefined;
+    let late: Response | undefined;
     provider.beforeCancel = async () => {
-      late = authorize(id, a.restaurantId); // queues behind the order lock the release is holding
-      await new Promise((resolve) => setTimeout(resolve, 150));
+      // The release has claimed the order's payment step and is calling the provider with no lock held.
+      late = await authorize(id, a.restaurantId);
     };
     expect(await sweep()).toMatchObject({ released: 1 });
-    expect(await (await late!).json()).toMatchObject({ result: "ignored" });
+    expect(late!.status).toBe(503);
+    // Stripe retries the event; by then the hold is released and the order cancelled.
+    expect(await (await authorize(id, a.restaurantId)).json()).toMatchObject({ result: "ignored" });
     expect(await rowOf(id)).toMatchObject({ status: "cancelled", pay: "canceled" });
     expect(await cancelsFor(id)).toBe(1);
     expect(await inKitchen(id)).toBe(false);

@@ -188,7 +188,7 @@ export default function Dashboard() {
                   <div className="stat">
                     <div className="stat-label">Estimated take-home</div>
                     <div className="stat-value">{money(report.netEstimateCents)}</div>
-                    <div className="stat-note">After tax, fees and card costs</div>
+                    <div className="stat-note">After tax, fees, card costs, refunds and lost disputes</div>
                     <Delta now={report.netEstimateCents} before={report.previous?.netEstimateCents} label={`vs last ${days} days`} />
                   </div>
                 </>

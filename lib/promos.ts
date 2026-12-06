@@ -74,6 +74,21 @@ export async function allowPromoMiss(ip: string): Promise<boolean> {
   return allow(`promo-miss:${ip}`, 8, 10 * 60_000);
 }
 
+/**
+ * Runs a checkout and counts a promo code it rejects as a wrong guess, the same limit the quote applies. Without it,
+ * checkout itself could be used to try codes without limit.
+ */
+export async function limitPromoMisses<T>(ip: string, run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof PromoError && !(await allowPromoMiss(ip))) {
+      throw new HttpError(429, "Too many promo code attempts. Try again in a few minutes.");
+    }
+    throw error;
+  }
+}
+
 // ---------------------------------------------------------------- owner CRUD
 export type PromoInput = {
   code: string;

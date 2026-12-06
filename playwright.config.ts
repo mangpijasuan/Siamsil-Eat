@@ -51,6 +51,8 @@ export default defineConfig({
       PORT: String(PORT),
       APP_URL: BASE_URL,
       PAYMENTS_PROVIDER: "fake",
+      STOREFRONT_TEMPLATES_ENABLED: "true",
+      TRUSTED_CLIENT_IP_HEADER: "x-forwarded-for",
       ORDER_TOKEN_SECRET: "e2e-order-token-secret-0123456789abcdef0123",
       CRON_SECRET: "e2e-cron-secret-0123456789abcdef0123456789",
     },

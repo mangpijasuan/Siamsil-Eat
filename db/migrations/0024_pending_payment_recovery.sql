@@ -5,8 +5,6 @@
 -- restaurants without reading their rows.
 alter table payments add column authorization_checked_at timestamptz;
 
-create index orders_pending_payment_created_idx on orders (created_at) where status = 'pending_payment';
-
 -- Payments still waiting for their authorization, after a grace period for the normal webhook, not looked at in the
 -- last minute, and young enough to be worth asking about (older ones are left alone; the provider releases an unused
 -- hold by itself).

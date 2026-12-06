@@ -6,13 +6,21 @@ import { PromoError, loadPromo, normalizeCode, promoRule, redeemPromo, retakePro
 import { pool, withTenant, type Tx } from "./db";
 import { applicationFee, type FeeModel } from "./fees";
 import { alert } from "./alerts";
+import { deliverQueuedAlerts, queueAlert, queueAlertNow } from "./alert-outbox";
 import { HttpError, OperationalError } from "./http";
 import { log } from "./log";
 import { getProvider } from "./payments/provider";
+import { addFullRefund, addRefund, recordDispute, refundedSoFar } from "./refunds";
 import type { PaymentEvent, PaymentProvider, Refund } from "./payments/provider";
 import { asapPickup, orderingEnabled, pickupSlots, type Store } from "./storefront";
 
 export const ACCEPT_WINDOW_MINUTES = 5;
+/**
+ * How long a card checkout may stay unpaid before it is released. Long enough for a slow card form and a bank's
+ * 3D Secure check; short enough that an abandoned checkout does not hold a limited promo code for long.
+ */
+export const ABANDONED_CHECKOUT_MINUTES = 30;
+const RELEASE_RETRY_MINUTES = 10;
 const MIN_CHARGE_CENTS = 50;
 
 const sha256 = (value: string) => crypto.createHash("sha256").update(value).digest("hex");
@@ -44,6 +52,54 @@ export type CheckoutInput = {
 };
 
 type OrderRow = typeof orders.$inferSelect;
+
+// Calls to the payment provider never run inside a transaction that holds an order's row lock: a slow provider would
+// otherwise hold a pooled connection per call in flight and could exhaust the pool for every restaurant. An order
+// records the provider step it is waiting on (claimed under a short lock), the call is made with no transaction open,
+// and a second short transaction records the outcome. Every provider call uses a fixed idempotency key, so a step left
+// behind by a crash is taken over and repeated once it is stale.
+type PaymentOperation = "capture" | "cancel" | "refund" | "release";
+export const PAYMENT_OPERATION_STALE_MS = 2 * 60_000;
+
+/** True while another request is waiting on the payment provider for this order. */
+function paymentOperationInProgress(order: OrderRow, now = Date.now()): boolean {
+  return !!order.paymentOperation && !!order.paymentOperationAt && now - order.paymentOperationAt.getTime() < PAYMENT_OPERATION_STALE_MS;
+}
+
+function refuseWhileBusy(order: OrderRow) {
+  if (paymentOperationInProgress(order)) throw new HttpError(409, "This order's payment is being updated. Try again in a moment.");
+}
+
+/** One request's claim on an order's payment step: the step and the moment it was claimed. */
+type PaymentClaim = { operation: PaymentOperation; at: Date };
+
+async function claimPaymentOperation(db: Tx, orderId: string, operation: PaymentOperation): Promise<PaymentClaim> {
+  // Stored to the millisecond, so the claim reads back exactly as written.
+  const claim = { operation, at: new Date() };
+  await db.update(orders).set({ paymentOperation: operation, paymentOperationAt: claim.at }).where(eq(orders.id, orderId));
+  return claim;
+}
+
+/** True while this claim is still the order's: a stale claim can be taken over by another request. */
+function holdsClaim(order: OrderRow, claim: PaymentClaim): boolean {
+  return order.paymentOperation === claim.operation && order.paymentOperationAt?.getTime() === claim.at.getTime();
+}
+
+/** Clears this claim only, never a newer one another request took over. */
+async function clearPaymentOperation(db: Tx, orderId: string, claim: PaymentClaim) {
+  await db.update(orders).set({ paymentOperation: null, paymentOperationAt: null })
+    .where(and(eq(orders.id, orderId), eq(orders.paymentOperation, claim.operation), eq(orders.paymentOperationAt, claim.at)));
+}
+
+/** Gives up a claimed step after the provider call failed, so the action can be tried again at once. */
+async function abandonPaymentOperation(restaurantId: string, orderId: string, claim: PaymentClaim) {
+  try {
+    await withTenant(restaurantId, (db) => clearPaymentOperation(db, orderId, claim));
+  } catch (error) {
+    // The claim goes stale by itself, so the order is only held back for a couple of minutes.
+    log.error("payment.operation_clear_failed", { orderId, operation: claim.operation, error });
+  }
+}
 
 /** Set when the order comes from a table's QR code. */
 export type DineInContext = { tableId: string; tableLabel: string; payLater: boolean };
@@ -202,34 +258,67 @@ export async function createCheckout(
     return order;
   });
 
-  return withTenant(restaurant.id, async (db) => {
-    const [order] = await db.select().from(orders).where(eq(orders.id, saved.id)).for("update");
-    const token = order.requestFingerprint ? newOrderToken(restaurant.id, order.id) : orderToken(restaurant.id, idempotencyKey);
-    const orderSummary = { number: order.number, status: order.status, totalCents: order.totalCents, pickupAt: order.pickupAt.toISOString() };
-    if (order.status !== "pending_payment") return { orderToken: token, order: orderSummary, payment: null };
+  // The payment is started with no transaction open. Two requests racing with the same key both reach the provider,
+  // which answers both with the same payment (its idempotency key is the order id), and only one row is stored.
+  const current = await withTenant(restaurant.id, async (db) => {
+    const [order] = await db.select().from(orders).where(eq(orders.id, saved.id));
+    return { order, payment: await loadPayment(db, order.id), account: await paymentAccount(db, order) };
+  });
+  const { account } = current;
+  let { order } = current;
+  let payment: typeof payments.$inferSelect | null = current.payment;
+  const token = order.requestFingerprint ? newOrderToken(restaurant.id, order.id) : orderToken(restaurant.id, idempotencyKey);
+  const summary = (o: OrderRow) => ({ number: o.number, status: o.status, totalCents: o.totalCents, pickupAt: o.pickupAt.toISOString() });
+  if (order.status !== "pending_payment") return { orderToken: token, order: summary(order), payment: null };
 
-    const provider = await getProvider();
-    const account = await paymentAccount(db, order);
-    let payment = await loadPayment(db, order.id);
-    if (!payment) {
-      const auth = await provider.createAuthorization({
-        orderId: order.id, restaurantId: restaurant.id, amountCents: order.totalCents, feeCents: order.feeCents,
-        connectedAccountId: account, description: `${restaurant.name} order #${order.number}`,
-      }).catch((error: unknown) => {
-        if (error instanceof HttpError) throw error;
-        throw new OperationalError("payment-authorization", "We could not start the payment. Please try again.");
-      });
-      [payment] = await db.insert(payments).values({
+  const provider = await getProvider();
+  if (!payment) {
+    const input = {
+      orderId: order.id, restaurantId: restaurant.id, amountCents: order.totalCents, feeCents: order.feeCents,
+      connectedAccountId: account, description: `${restaurant.name} order #${order.number}`,
+    };
+    const auth = await provider.createAuthorization(input).catch(async (error: unknown) => {
+      if (error instanceof HttpError) throw error;
+      // A request racing this one with the same key can make Stripe refuse this call while its own is in flight.
+      // Asked again a moment later, Stripe answers with that request's payment.
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      return provider.createAuthorization(input);
+    }).catch((error: unknown) => {
+      if (error instanceof HttpError) throw error;
+      throw new OperationalError("payment-authorization", "We could not start the payment. Please try again.");
+    });
+    const stored = await withTenant(restaurant.id, async (db) => {
+      // The order is locked and read again: the abandoned-checkout sweep may have released it meanwhile, and a payment
+      // must never be attached to an order that is no longer waiting for one.
+      const [fresh] = await db.select().from(orders).where(eq(orders.id, order.id)).for("update");
+      if (fresh.status !== "pending_payment") return { order: fresh, payment: null, attached: false };
+      await db.insert(payments).values({
         restaurantId: restaurant.id, orderId: order.id, provider: provider.name, providerPaymentId: auth.providerPaymentId,
         clientSecret: auth.clientSecret, amountCents: order.totalCents, feeCents: order.feeCents,
-      }).returning();
+      }).onConflictDoNothing();
+      return { order: fresh, payment: await loadPayment(db, order.id), attached: true };
+    });
+    order = stored.order;
+    payment = stored.payment;
+    if (!stored.attached) {
+      // The payment the provider just started belongs to no order, so its hold is released (best effort: it was
+      // never shown to the guest, so it cannot be paid).
+      await provider.releaseUnpaid(auth.providerPaymentId, account).catch((error: unknown) =>
+        log.error("checkout.orphan_release_failed", { orderId: order.id, error }));
+      return { orderToken: token, order: summary(order), payment: null };
     }
-    if (payment.provider !== provider.name) throw new HttpError(503, "This order's payment provider is unavailable");
-    return {
-      orderToken: token, order: orderSummary,
-      payment: { provider: provider.name, clientSecret: payment.clientSecret, ...provider.publicConfig(account) },
-    };
-  });
+    if (!payment) throw new OperationalError("payment-authorization", "We could not start the payment. Please try again.");
+  }
+  if (payment.provider !== provider.name) throw new HttpError(503, "This order's payment provider is unavailable");
+  // A payment whose secret was cleared can no longer be paid: it was captured, cancelled or released.
+  if (order.status !== "pending_payment" || !payment.clientSecret) {
+    if (order.status === "pending_payment") throw new OperationalError("payment-authorization", "We could not start the payment. Please try again.");
+    return { orderToken: token, order: summary(order), payment: null };
+  }
+  return {
+    orderToken: token, order: summary(order),
+    payment: { provider: provider.name, clientSecret: payment.clientSecret, ...provider.publicConfig(account) },
+  };
 }
 
 /** What the customer's private status page may show. */
@@ -288,6 +377,9 @@ async function recordRefund(
     refundId: refund.id, refundAttempt: attempt, refundStatus: refund.status, refundCheckedAt: new Date(),
     refundedAt: succeeded ? at : null,
   }).where(eq(payments.id, payment.id));
+  // Siamsil's own refunds return the whole payment and its fee (refund_application_fee). Whatever an earlier partial
+  // refund already returned is not counted twice.
+  if (succeeded) await addFullRefund(db, payment, refund.id, payment.feeCents, "siamsil", at);
 
   if (refund.status !== "failed" && order.status !== "completed") {
     await db.update(orders).set({ status: "cancelled", cancelledAt: order.cancelledAt ?? at }).where(eq(orders.id, order.id));
@@ -337,45 +429,88 @@ export async function markGuestArrived(token: string, noteRaw?: string | null) {
   });
 }
 
-/** Records a provider event and applies it in the same transaction. */
-export async function applyPaymentEvent(event: PaymentEvent): Promise<"applied" | "duplicate" | "ignored"> {
-  return (await applyPaymentEventDetailed(event)).result;
-}
-
-type EventOutcome = { result: "applied" | "duplicate" | "ignored"; changed: boolean };
-
 /**
- * Same as applyPaymentEvent, and also says whether the event changed an order or payment. A late or repeated event is
- * answered "applied" but often changes nothing, and payment recovery needs to tell the two apart.
+ * Records a provider event and applies it in the same transaction. A late or repeated event is answered "applied" but
+ * often changes nothing; pass `report` to learn whether this event moved an order or payment (payment recovery needs it).
  */
-export async function applyPaymentEventDetailed(event: PaymentEvent): Promise<EventOutcome> {
-  if (!event.restaurantId || !event.orderId) return { result: "ignored", changed: false };
+export async function applyPaymentEvent(event: PaymentEvent, report?: { changed: boolean }): Promise<"applied" | "duplicate" | "ignored"> {
+  if (!event.restaurantId || !event.orderId) {
+    // Money moved on a payment Siamsil cannot place. Never dropped silently.
+    if (event.type === "refund" || event.type === "dispute") {
+      const id = await queueAlertNow(`payment-event-unmatched:${event.type}:${event.eventId}`, "A Stripe refund or dispute could not be matched to an order", { eventId: event.eventId, type: event.type });
+      if (id) await deliverQueuedAlerts([id]);
+    }
+    return "ignored";
+  }
   const orderId = event.orderId;
+  const restaurantId = event.restaurantId;
   const provider = await getProvider();
-  return withTenant(event.restaurantId, async (db) => {
+  // Alerts are saved in the transaction and sent once it has committed: a rolled-back event never raises one, and one
+  // that committed is never lost (the order worker retries any that could not be sent).
+  const queued: string[] = [];
+  const result = await withTenant(event.restaurantId, async (db): Promise<"applied" | "duplicate" | "ignored"> => {
     const seen = await db.execute(
       sql`insert into webhook_events (provider, event_id, type) values (${provider.name}, ${event.eventId}, ${event.type}) on conflict do nothing returning event_id`,
     );
-    if (seen.rows.length === 0) return { result: "duplicate" as const, changed: false };
+    if (seen.rows.length === 0) return "duplicate";
 
+    // A refund or dispute whose order, account or payment does not match is money Siamsil cannot place: alert on it.
+    const unmatched = async () => {
+      if (event.type === "refund" || event.type === "dispute") {
+        queued.push(await queueAlert(db, `payment-event-unmatched:${event.type}:${event.eventId}`, "A Stripe refund or dispute could not be matched to an order", { eventId: event.eventId, type: event.type }));
+      }
+      return "ignored" as const;
+    };
     const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).for("update");
-    if (!order || (provider.name === "stripe" && event.account !== await paymentAccount(db, order))) return { result: "ignored" as const, changed: false };
+    if (!order || (provider.name === "stripe" && event.account !== await paymentAccount(db, order))) return await unmatched();
+    // A request is waiting on the provider for this order; its outcome is recorded first, then this event is retried.
+    if (paymentOperationInProgress(order)) throw new HttpError(503, "This order's payment is being updated. Retry this event.");
     const payment = await loadPayment(db, order.id);
     if (!payment) throw new HttpError(503, "The payment is still being registered. Retry this event.");
-    if (payment.provider !== provider.name || payment.providerPaymentId !== event.providerPaymentId) return { result: "ignored" as const, changed: false };
+    if (payment.provider !== provider.name || payment.providerPaymentId !== event.providerPaymentId) return await unmatched();
 
     const at = event.occurredAt ?? new Date();
-    let changed = false;
-    if (event.type === "refund" && event.refund) {
+    if (event.type === "dispute" && event.dispute) {
+      const dispute = event.dispute;
+      const outcome = await recordDispute(db, payment, dispute, at);
+      const fields = { orderId, restaurantId, disputeId: dispute.id, amountCents: dispute.amountCents, reason: dispute.reason, status: dispute.status };
+      // The alert follows the dispute's status, not whether this was its first event: a dispute Stripe first reports
+      // already closed (or closed as a warning) gets a closing alert, never a "respond by the deadline" one.
+      const closed = ["won", "lost", "warning_closed"].includes(dispute.status);
+      if (outcome !== "stale" && closed) {
+        queued.push(await queueAlert(db, `payment-dispute-closed:${dispute.id}`, `A card payment dispute was closed: ${dispute.status}`, fields));
+      } else if (outcome === "opened") {
+        queued.push(await queueAlert(db, `payment-dispute:${dispute.id}`, "A customer disputed a card payment. Respond in the Stripe Dashboard before the deadline", fields));
+      }
+    } else if (event.type === "refund" && event.refund) {
       const refund = event.refund;
-      if (refund.attempt === null && (provider.name !== "stripe" || !event.account
-        || refund.status !== "succeeded" || refund.amountCents !== payment.amountCents)) return { result: "ignored" as const, changed: false };
+      if (refund.attempt === null) {
+        if (provider.name !== "stripe" || !event.account || refund.status !== "succeeded") return "ignored";
+        if (!payment.capturedAt) throw new HttpError(503, "The capture is still being registered. Retry this event.");
+        // A refund made in the Stripe Dashboard, in full or in part. It is recorded as it happened, with the part of
+        // Siamsil's fee Stripe says it gave back.
+        const so = await refundedSoFar(db, payment.id);
+        const feeRefunded = refund.feeRefundedTotalCents === null ? 0 : Math.min(payment.feeCents, refund.feeRefundedTotalCents) - so.feeCents;
+        const added = await addRefund(db, payment, {
+          providerRefundId: refund.id, amountCents: refund.amountCents, feeRefundedCents: feeRefunded, source: "stripe_dashboard", at,
+        });
+        if (so.amountCents + (added ? refund.amountCents : 0) >= payment.amountCents) {
+          await recordRefund(db, order, payment, refund, payment.refundAttempt, at);
+        } else if (added) {
+          queued.push(await queueAlert(db, `payment-partial-refund:${refund.id}`, "Part of a card payment was refunded in the Stripe Dashboard. The order is unchanged", {
+            orderId, restaurantId, refundId: refund.id, amountCents: refund.amountCents, paymentCents: payment.amountCents,
+          }));
+        }
+        if (added && feeRefunded <= 0 && payment.feeCents > 0) {
+          log.info("payment.outside_refund_kept_fee", { orderId, refundId: refund.id });
+        }
+        return "applied";
+      }
       if (!payment.capturedAt) throw new HttpError(503, "The capture is still being registered. Retry this event.");
-      await recordRefund(db, order, payment, refund, refund.attempt ?? payment.refundAttempt, at);
-      changed = true;
+      await recordRefund(db, order, payment, refund, refund.attempt, at);
     } else if (event.type === "captured") {
       if (!payment.capturedAt && !payment.refundedAt && payment.status !== "refunded") {
-        changed = true;
+        if (report) report.changed = true;
         await db.update(payments).set({ status: "captured", capturedAt: at, clientSecret: null }).where(eq(payments.id, payment.id));
         if (["pending_payment", "awaiting_acceptance", "payment_failed"].includes(order.status)) {
           // A failed payment gave its promo use back; the order is going ahead after all, so take it again.
@@ -384,26 +519,30 @@ export async function applyPaymentEventDetailed(event: PaymentEvent): Promise<Ev
         }
       }
     } else if (payment.capturedAt || ["canceled", "refunded"].includes(payment.status)) {
-      return { result: "ignored" as const, changed: false };
+      return "ignored";
     } else if (event.type === "authorized" && order.status === "pending_payment") {
-      changed = true;
+      if (report) report.changed = true;
       await db.update(payments).set({ status: "authorized", clientSecret: null }).where(eq(payments.id, payment.id));
       await db.update(orders).set({
         status: "awaiting_acceptance", acceptDeadline: new Date(Date.now() + ACCEPT_WINDOW_MINUTES * 60_000),
+        // A late webhook may follow a release attempt that set this; the acceptance countdown must not wait for it.
+        expiryRetryAt: null,
       }).where(eq(orders.id, order.id));
     } else if (event.type === "failed" && !event.retryable && order.status === "pending_payment") {
-      changed = true;
+      if (report) report.changed = true;
       await db.update(payments).set({ status: "failed", clientSecret: null }).where(eq(payments.id, payment.id));
       await db.update(orders).set({ status: "payment_failed" }).where(eq(orders.id, order.id));
       await returnPromoUse(db, order.promoId);
     } else if (event.type === "canceled" && ["pending_payment", "awaiting_acceptance", "payment_failed"].includes(order.status)) {
-      changed = true;
+      if (report) report.changed = true;
       await db.update(payments).set({ status: "canceled", clientSecret: null }).where(eq(payments.id, payment.id));
       await db.update(orders).set({ status: "cancelled", decidedAt: at }).where(eq(orders.id, order.id));
       if (order.status !== "payment_failed") await returnPromoUse(db, order.promoId);
     }
-    return { result: "applied" as const, changed };
+    return "applied";
   });
+  await deliverQueuedAlerts(queued);
+  return result;
 }
 
 export type Decision = "accept" | "decline" | "expire";
@@ -412,16 +551,21 @@ export type Decision = "accept" | "decline" | "expire";
 export async function decideOrder(
   restaurantId: string, orderId: string, decision: Decision, requestedAt?: Date, prepMinutes?: number, inPersonRefundReturned = false,
 ) {
-  return withTenant(restaurantId, async (db) => {
+  type Plan =
+    | { done: { status: string; refundInPerson: boolean } }
+    | { operation: PaymentOperation; claim: PaymentClaim; effective: Decision; now: Date; providerPaymentId: string; account: string | null };
+  // First, a short transaction checks the order and, for a card order, claims the provider step.
+  const plan = await withTenant(restaurantId, async (db): Promise<Plan> => {
     const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).for("update");
     if (!order) throw new HttpError(404, "Order not found");
     // A repeated confirmation of a decline whose refund was already recorded is answered, not refused, so a lost
     // response can be retried safely.
     if (order.status === "declined" && decision === "decline" && inPersonRefundReturned && order.paymentMode === "pay_later") {
       const settled = await loadPayment(db, order.id);
-      if (settled?.provider === "manual" && settled.status === "refunded") return { status: "declined" as const, refundInPerson: true };
+      if (settled?.provider === "manual" && settled.status === "refunded") return { done: { status: "declined", refundInPerson: true } };
     }
     if (order.status !== "awaiting_acceptance") throw new HttpError(409, `This order is already ${order.status.replaceAll("_", " ")}`);
+    refuseWhileBusy(order);
     // Pay-later orders have no card payment at all: accepting only tells the kitchen to start.
     const online = order.paymentMode === "online";
     const payment = online ? await loadPayment(db, order.id) : null;
@@ -432,52 +576,73 @@ export async function decideOrder(
     const effective: Decision = lapsed ? "expire" : decision;
     if (effective === "expire" && !lapsed) throw new HttpError(409, "The acceptance deadline has not passed");
 
-    const provider = payment ? await getProvider() : null;
-    const account = payment ? await paymentAccount(db, order) : null;
-    if (effective === "accept") {
-      if (payment && provider) {
-        try {
-          await provider.capture(payment.providerPaymentId, account);
-        } catch {
-          throw new OperationalError("payment-capture", "The payment could not be captured. Try again.");
-        }
-      }
-      const decidedAt = new Date();
-      const readyAt = prepMinutes === undefined ? order.pickupAt : new Date(decidedAt.getTime() + prepMinutes * 60_000);
-      const pickupAt = order.pickupType === "scheduled" && order.pickupAt > readyAt ? order.pickupAt : readyAt;
-      if (payment) await db.update(payments).set({ status: "captured", capturedAt: decidedAt, clientSecret: null }).where(eq(payments.id, payment.id));
-      await db.update(orders)
-        .set({ status: "accepted", decidedAt, prepMinutes: prepMinutes ?? null, pickupAt, ...(payment ? { paidAt: decidedAt } : {}) })
-        .where(eq(orders.id, order.id));
-      return { status: "accepted" as const, refundInPerson: false };
-    }
-
-    if (payment && provider) {
-      try {
-        await provider.cancel(payment.providerPaymentId, account);
-      } catch {
-        throw new OperationalError("payment-hold-release", "The card hold could not be released. Try again.");
-      }
-      await db.update(payments).set({ status: "canceled", clientSecret: null }).where(eq(payments.id, payment.id));
-    }
-    const status = effective === "decline" ? ("declined" as const) : ("expired" as const);
-    // Declining an order the guest already paid for in person means handing the money back. The refund is only
-    // recorded once staff confirm the money has been returned, never on a guess.
-    const refundInPerson = !payment && !!order.paidAt;
-    if (refundInPerson) {
-      const manual = await loadPayment(db, order.id);
-      if (!manual || manual.provider !== "manual" || manual.status !== "captured") {
-        throw new HttpError(409, "There is no settled in-person payment to refund");
-      }
-      if (!inPersonRefundReturned) {
-        throw new HttpError(409, "Return the payment in person and confirm the refund before declining this order");
-      }
-      await db.update(payments).set({ status: "refunded", refundStatus: "succeeded", refundedAt: now }).where(eq(payments.id, manual.id));
-    }
-    await db.update(orders).set({ status, decidedAt: now }).where(eq(orders.id, order.id));
-    await returnPromoUse(db, order.promoId);
-    return { status, refundInPerson };
+    if (!payment) return { done: await finishDecision(db, order, null, effective, now, prepMinutes, inPersonRefundReturned) };
+    const operation: PaymentOperation = effective === "accept" ? "capture" : "cancel";
+    const claim = await claimPaymentOperation(db, order.id, operation);
+    return { operation, claim, effective, now, providerPaymentId: payment.providerPaymentId, account: await paymentAccount(db, order) };
   });
+  if ("done" in plan) return plan.done;
+
+  // Then the provider is called with no transaction open.
+  try {
+    const provider = await getProvider();
+    if (plan.operation === "capture") await provider.capture(plan.providerPaymentId, plan.account);
+    else await provider.cancel(plan.providerPaymentId, plan.account);
+  } catch {
+    await abandonPaymentOperation(restaurantId, orderId, plan.claim);
+    throw plan.operation === "capture"
+      ? new OperationalError("payment-capture", "The payment could not be captured. Try again.")
+      : new OperationalError("payment-hold-release", "The card hold could not be released. Try again.");
+  }
+
+  // Finally a second short transaction records what the provider did.
+  return withTenant(restaurantId, async (db) => {
+    const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).for("update");
+    // Nothing else may decide an order while its step is claimed, so the claim is only lost after it went stale and
+    // another request took the step over. That request repeats the same provider call and records the decision.
+    if (!holdsClaim(order, plan.claim)) return { status: order.status, refundInPerson: false };
+    await clearPaymentOperation(db, orderId, plan.claim);
+    if (order.status !== "awaiting_acceptance") return { status: order.status, refundInPerson: false };
+    return finishDecision(db, order, await loadPayment(db, order.id), plan.effective, plan.now, prepMinutes, inPersonRefundReturned);
+  });
+}
+
+/** Records a decision once any card step is done: a card order's payment was captured or its hold released. */
+async function finishDecision(
+  db: Tx, order: OrderRow, payment: typeof payments.$inferSelect | null | undefined, effective: Decision, now: Date,
+  prepMinutes: number | undefined, inPersonRefundReturned: boolean,
+): Promise<{ status: string; refundInPerson: boolean }> {
+  if (effective === "accept") {
+    const decidedAt = new Date();
+    const readyAt = prepMinutes === undefined ? order.pickupAt : new Date(decidedAt.getTime() + prepMinutes * 60_000);
+    const pickupAt = order.pickupType === "scheduled" && order.pickupAt > readyAt ? order.pickupAt : readyAt;
+    if (payment) await db.update(payments).set({ status: "captured", capturedAt: decidedAt, clientSecret: null }).where(eq(payments.id, payment.id));
+    await db.update(orders)
+      .set({ status: "accepted", decidedAt, prepMinutes: prepMinutes ?? null, pickupAt, ...(payment ? { paidAt: decidedAt } : {}) })
+      .where(eq(orders.id, order.id));
+    return { status: "accepted", refundInPerson: false };
+  }
+
+  if (payment) await db.update(payments).set({ status: "canceled", clientSecret: null }).where(eq(payments.id, payment.id));
+  const status = effective === "decline" ? "declined" : "expired";
+  // Declining an order the guest already paid for in person means handing the money back. The refund is only
+  // recorded once staff confirm the money has been returned, never on a guess.
+  const refundInPerson = !payment && !!order.paidAt;
+  if (refundInPerson) {
+    const manual = await loadPayment(db, order.id);
+    if (!manual || manual.provider !== "manual" || manual.status !== "captured") {
+      throw new HttpError(409, "There is no settled in-person payment to refund");
+    }
+    if (!inPersonRefundReturned) {
+      throw new HttpError(409, "Return the payment in person and confirm the refund before declining this order");
+    }
+    await db.update(payments).set({ status: "refunded", refundStatus: "succeeded", refundedAt: now }).where(eq(payments.id, manual.id));
+    // An in-person refund means Siamsil does not bill its fee for the order, as reports have always assumed.
+    await addFullRefund(db, manual, `in_person_${manual.id}`, order.feeCents, "in_person", now);
+  }
+  await db.update(orders).set({ status, decidedAt: now }).where(eq(orders.id, order.id));
+  await returnPromoUse(db, order.promoId);
+  return { status, refundInPerson };
 }
 
 export type Step = "ready" | "complete";
@@ -487,6 +652,8 @@ export async function advanceOrder(restaurantId: string, orderId: string, step: 
   return withTenant(restaurantId, async (db) => {
     const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).for("update");
     if (!order) throw new HttpError(404, "Order not found");
+    // A refund in flight is about to cancel this order.
+    refuseWhileBusy(order);
     const allowed: Record<Step, string[]> = { ready: ["accepted"], complete: ["accepted", "ready"] };
     if (!allowed[step].includes(order.status)) throw new HttpError(409, `This order is ${order.status.replaceAll("_", " ")}`);
     const patch = step === "ready"
@@ -501,15 +668,19 @@ export async function advanceOrder(restaurantId: string, orderId: string, step: 
 export async function cancelAcceptedOrder(
   restaurantId: string, orderId: string, now = new Date(), inPersonRefundReturned = false,
 ) {
-  return withTenant(restaurantId, async (db) => {
+  type Result = { status: string; refundStatus: Refund["status"] | null; refundInPerson: boolean };
+  type Plan = { done: Result } | { claim: PaymentClaim; attempt: number; providerPaymentId: string; account: string | null; feeCents: number };
+  // First, a short transaction checks the order and, for a card refund, claims the provider step.
+  const plan = await withTenant(restaurantId, async (db): Promise<Plan> => {
     const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).for("update");
     if (!order) throw new HttpError(404, "Order not found");
     const payment = await loadPayment(db, order.id);
     if (order.status === "cancelled" && order.paymentMode === "pay_later"
       && payment?.provider === "manual" && payment.status === "refunded" && inPersonRefundReturned) {
-      return { status: "cancelled" as const, refundStatus: null, refundInPerson: true };
+      return { done: { status: "cancelled", refundStatus: null, refundInPerson: true } };
     }
     if (!["accepted", "ready"].includes(order.status)) throw new HttpError(409, `This order is ${order.status.replaceAll("_", " ")}`);
+    refuseWhileBusy(order);
 
     if (order.paymentMode === "pay_later") {
       if (payment) {
@@ -520,19 +691,43 @@ export async function cancelAcceptedOrder(
           throw new HttpError(409, "Return the payment in person and confirm the refund before cancelling this order");
         }
         await db.update(payments).set({ status: "refunded", refundStatus: "succeeded", refundedAt: now }).where(eq(payments.id, payment.id));
+        await addFullRefund(db, payment, `in_person_${payment.id}`, order.feeCents, "in_person", now);
       }
       await db.update(orders).set({ status: "cancelled", cancelledAt: now }).where(eq(orders.id, order.id));
-      return { status: "cancelled" as const, refundStatus: null, refundInPerson: !!payment };
+      return { done: { status: "cancelled", refundStatus: null, refundInPerson: !!payment } };
     }
     if (!payment || payment.status !== "captured") throw new HttpError(409, "There is no captured payment to refund");
+    const claim = await claimPaymentOperation(db, order.id, "refund");
+    return {
+      claim, attempt: payment.refundAttempt + 1, providerPaymentId: payment.providerPaymentId,
+      account: await paymentAccount(db, order), feeCents: payment.feeCents,
+    };
+  });
+  if ("done" in plan) return plan.done;
+
+  // Then the provider is called with no transaction open. The attempt number is part of the refund's idempotency key,
+  // so repeating this step after a crash asks for the same refund, never a second one.
+  let refund: Refund;
+  try {
     const provider = await getProvider();
-    const attempt = payment.refundAttempt + 1;
-    const refund = await provider.refund({
-      orderId: order.id, restaurantId,
-      providerPaymentId: payment.providerPaymentId, connectedAccountId: await paymentAccount(db, order),
-      feeCents: payment.feeCents, attempt,
-    }).catch(() => { throw new OperationalError("payment-refund", "The refund could not be started. Try again."); });
-    await recordRefund(db, order, payment, refund, attempt, now);
+    refund = await provider.refund({
+      orderId, restaurantId, providerPaymentId: plan.providerPaymentId, connectedAccountId: plan.account,
+      feeCents: plan.feeCents, attempt: plan.attempt,
+    });
+  } catch {
+    await abandonPaymentOperation(restaurantId, orderId, plan.claim);
+    throw new OperationalError("payment-refund", "The refund could not be started. Try again.");
+  }
+
+  // Finally a second short transaction records the refund.
+  return withTenant(restaurantId, async (db): Promise<Result> => {
+    const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).for("update");
+    const payment = await loadPayment(db, orderId);
+    // The claim is only lost after it went stale and another request took the refund over. It asks for the same
+    // refund (same attempt, same idempotency key) and records it, so this request reports what is recorded so far.
+    if (!holdsClaim(order, plan.claim)) return { status: order.status, refundStatus: (payment?.refundStatus ?? null) as Result["refundStatus"], refundInPerson: false };
+    await clearPaymentOperation(db, orderId, plan.claim);
+    if (payment) await recordRefund(db, order, payment, refund, plan.attempt, now);
     return { status: refund.status === "failed" ? order.status : "cancelled", refundStatus: refund.status, refundInPerson: false };
   });
 }
@@ -562,13 +757,97 @@ export async function expireStaleOrders(limit = 50): Promise<number> {
   return expired;
 }
 
-/** Checks pending Stripe refunds even if a refund webhook was delayed or missed. */
+/**
+ * Releases one card checkout nobody finished paying for: the payment is cancelled, the promo use is given back, and the
+ * order becomes "abandoned", which staff never see. Returns false, changing nothing, if the order moved on in the
+ * meantime or the card turned out to have gone through (its webhook is late; that order is looked at again later).
+ */
+export async function releaseAbandonedCheckout(restaurantId: string, orderId: string, now = new Date()): Promise<boolean> {
+  // First, a short transaction checks the order and claims the provider step.
+  const plan = await withTenant(restaurantId, async (db) => {
+    const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).for("update");
+    if (!order || order.status !== "pending_payment" || paymentOperationInProgress(order)) return null;
+    if (now.getTime() - order.createdAt.getTime() < ABANDONED_CHECKOUT_MINUTES * 60_000) return null;
+    const payment = await loadPayment(db, order.id);
+    if (!payment) {
+      // No payment was ever started, so there is nothing to cancel with the provider.
+      await abandonCheckout(db, order, now);
+      return { released: true } as const;
+    }
+    const provider = await getProvider();
+    if (payment.provider !== provider.name) throw new Error("This checkout's payment provider is unavailable");
+    const claim = await claimPaymentOperation(db, order.id, "release");
+    return { claim, providerPaymentId: payment.providerPaymentId, account: await paymentAccount(db, order) };
+  });
+  if (!plan) return false;
+  if ("released" in plan) return true;
+
+  // Then the provider is called with no transaction open.
+  let outcome: "released" | "authorized";
+  try {
+    outcome = await (await getProvider()).releaseUnpaid(plan.providerPaymentId, plan.account);
+  } catch (error) {
+    await abandonPaymentOperation(restaurantId, orderId, plan.claim);
+    throw error;
+  }
+
+  // Finally a second short transaction records the outcome.
+  const recorded = await withTenant(restaurantId, async (db) => {
+    const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).for("update");
+    // Lost only after the claim went stale and another sweep took it over; that sweep records the outcome.
+    if (!holdsClaim(order, plan.claim)) return "skipped" as const;
+    await clearPaymentOperation(db, orderId, plan.claim);
+    if (order.status !== "pending_payment") return "skipped" as const;
+    if (outcome === "authorized") {
+      await db.update(orders).set({ expiryRetryAt: new Date(now.getTime() + RELEASE_RETRY_MINUTES * 60_000) }).where(eq(orders.id, orderId));
+      return "authorized" as const;
+    }
+    await db.update(payments).set({ status: "canceled", clientSecret: null }).where(eq(payments.orderId, orderId));
+    await abandonCheckout(db, order, now);
+    return "released" as const;
+  });
+  const released = recorded === "released";
+  if (recorded === "authorized") {
+    await alert("checkout-authorized-without-webhook", "A card checkout was paid but its payment webhook has not arrived", { orderId, restaurantId });
+  }
+  return released;
+}
+
+async function abandonCheckout(db: Tx, order: OrderRow, now: Date) {
+  await db.update(orders).set({ status: "abandoned", decidedAt: now }).where(eq(orders.id, order.id));
+  await returnPromoUse(db, order.promoId);
+}
+
+/** Releases every card checkout left unpaid for longer than ABANDONED_CHECKOUT_MINUTES. Meant to run every minute or so. */
+export async function releaseAbandonedCheckouts(limit = 50): Promise<number> {
+  const due = await pool.query("select * from checkouts_abandoned($1, $2)", [ABANDONED_CHECKOUT_MINUTES, limit]);
+  let released = 0;
+  for (let index = 0; index < due.rows.length; index += 4) {
+    await Promise.all(due.rows.slice(index, index + 4).map(async (row) => {
+      try {
+        if (await releaseAbandonedCheckout(row.restaurant_id, row.order_id)) released++;
+      } catch (error) {
+        log.error("checkout.release_failed", { orderId: row.order_id, restaurantId: row.restaurant_id, error });
+        await alert("checkout-release", "Unable to release an abandoned checkout", { orderId: row.order_id, restaurantId: row.restaurant_id });
+        try {
+          await withTenant(row.restaurant_id, (db) => db.update(orders)
+            .set({ expiryRetryAt: new Date(Date.now() + RELEASE_RETRY_MINUTES * 60_000) })
+            .where(and(eq(orders.id, row.order_id), eq(orders.status, "pending_payment"))));
+        } catch {
+          log.error("checkout.release_retry_failed", { orderId: row.order_id });
+        }
+      }
+    }));
+  }
+  return released;
+}
+
 // --- Payments whose "authorized" webhook never arrived --------------------------------------------------------------
 //
 // An order waits in pending_payment until the provider says the card was authorized. If that webhook is lost (the
 // endpoint was disabled, or the app was down for longer than the provider keeps retrying), the hold exists at the
-// provider but the order never reaches the kitchen or the Orders list, and nothing else looks at it. The worker asks
-// the provider instead, then either sends the order on or releases the hold.
+// provider but the order never reaches the kitchen or the Orders list. The worker asks the provider instead, then either
+// sends the order on or releases the hold. Unpaid checkouts are left to releaseAbandonedCheckouts.
 
 /** A late authorization is still sent to the kitchen if the order is no older than this. Past it, the hold is released. */
 export const REVIVE_WINDOW_MS = 10 * 60_000;
@@ -598,13 +877,13 @@ export async function recoverPendingPayments(limit = 12, now = new Date()): Prom
 }
 
 async function recoverOnePayment(provider: PaymentProvider, restaurantId: string, orderId: string, now: Date): Promise<RecoveryOutcome> {
-  // 1. Look, and note that we looked, so a failing lookup is retried after a minute and not on every sweep. No lock is
-  //    held while we wait for the provider.
+  // 1. Note that we looked, so a failing lookup is retried after a minute and not on every sweep. No lock is held while
+  //    we wait for the provider, and an order another request is already updating with the provider is left alone.
   const look = await withTenant(restaurantId, async (db) => {
-    const [order] = await db.select().from(orders).where(eq(orders.id, orderId));
+    const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).for("update");
     const payment = order ? await loadPayment(db, order.id) : null;
     if (!order || !payment || order.status !== "pending_payment" || payment.status !== "requires_payment") return null;
-    if (payment.provider !== provider.name) return null;
+    if (payment.provider !== provider.name || paymentOperationInProgress(order, now.getTime())) return null;
     if (payment.authorizationCheckedAt && now.getTime() - payment.authorizationCheckedAt.getTime() < 60_000) return null;
     await db.update(payments).set({ authorizationCheckedAt: now }).where(eq(payments.id, payment.id));
     return { order, payment, account: await paymentAccount(db, order) };
@@ -612,12 +891,16 @@ async function recoverOnePayment(provider: PaymentProvider, restaurantId: string
   if (!look) return "skipped";
 
   const state = await provider.retrieveAuthorization!(look.payment.providerPaymentId, look.account);
-  const event = (type: PaymentEvent["type"]): PaymentEvent => ({
+  const apply = async (type: "authorized" | "captured" | "canceled") => {
+    const report = { changed: false };
     // The same payment and state always gives the same event id, so repeating recovery can never apply it twice.
-    eventId: `recovery:${look.payment.providerPaymentId}:${type}`,
-    type, occurredAt: now,
-    providerPaymentId: look.payment.providerPaymentId, restaurantId, orderId, account: look.account,
-  });
+    await applyPaymentEvent({
+      eventId: `recovery:${look.payment.providerPaymentId}:${type}`,
+      type, occurredAt: now,
+      providerPaymentId: look.payment.providerPaymentId, restaurantId, orderId, account: look.account,
+    }, report);
+    return report.changed;
+  };
 
   if (state.status === "authorized") {
     if (state.amountCents !== look.payment.amountCents) {
@@ -625,31 +908,45 @@ async function recoverOnePayment(provider: PaymentProvider, restaurantId: string
       return "error";
     }
     if (now.getTime() - look.order.createdAt.getTime() > REVIVE_WINDOW_MS) return releaseStaleHold(provider, restaurantId, orderId, now);
-    const { changed } = await applyPaymentEventDetailed(event("authorized"));
+    const changed = await apply("authorized");
     if (changed) await alert("payment-recovery-sent", "Sent an order to the kitchen after its payment confirmation never arrived", { orderId, restaurantId });
     return changed ? "recovered" : "skipped";
   }
-  if (state.status === "captured" || state.status === "canceled") {
-    const { changed } = await applyPaymentEventDetailed(event(state.status));
-    return changed ? "reconciled" : "skipped";
-  }
+  if (state.status === "captured" || state.status === "canceled") return (await apply(state.status)) ? "reconciled" : "skipped";
   // Still unpaid or processing: the customer may be mid-payment. Leave it; it is looked at again later.
   return "skipped";
 }
 
 /**
- * The card was held but the order is too old to send to the kitchen, so the hold is released. The order lock is taken
- * first and the order re-checked, so a webhook that arrives at the same moment either wins (the order is then the
- * kitchen's, and the hold is left alone) or loses (it finds a cancelled order and a released hold and does nothing).
+ * The card was held but the order is too old to send to the kitchen, so the hold is released. Like every provider call,
+ * the cancel runs with no lock held: the step is claimed under a short lock, so a webhook arriving meanwhile is asked to
+ * retry, and the outcome is recorded only if the order is still waiting for payment.
  */
 async function releaseStaleHold(provider: PaymentProvider, restaurantId: string, orderId: string, now: Date): Promise<RecoveryOutcome> {
-  const released = await withTenant(restaurantId, async (db) => {
+  const plan = await withTenant(restaurantId, async (db) => {
     const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).for("update");
     const payment = order ? await loadPayment(db, order.id) : null;
-    if (!order || !payment || order.status !== "pending_payment" || payment.status !== "requires_payment") return false;
-    await provider.cancel(payment.providerPaymentId, await paymentAccount(db, order));
-    await db.update(payments).set({ status: "canceled", clientSecret: null }).where(eq(payments.id, payment.id));
-    await db.update(orders).set({ status: "cancelled", decidedAt: now }).where(eq(orders.id, order.id));
+    if (!order || !payment || order.status !== "pending_payment" || payment.status !== "requires_payment") return null;
+    if (paymentOperationInProgress(order, now.getTime())) return null;
+    const claim = await claimPaymentOperation(db, order.id, "cancel");
+    return { claim, providerPaymentId: payment.providerPaymentId, account: await paymentAccount(db, order) };
+  });
+  if (!plan) return "skipped";
+
+  try {
+    await provider.cancel(plan.providerPaymentId, plan.account);
+  } catch (error) {
+    await abandonPaymentOperation(restaurantId, orderId, plan.claim);
+    throw error;
+  }
+
+  const released = await withTenant(restaurantId, async (db) => {
+    const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).for("update");
+    if (!order || !holdsClaim(order, plan.claim)) return false;
+    await clearPaymentOperation(db, orderId, plan.claim);
+    if (order.status !== "pending_payment") return false;
+    await db.update(payments).set({ status: "canceled", clientSecret: null }).where(eq(payments.orderId, orderId));
+    await db.update(orders).set({ status: "cancelled", decidedAt: now }).where(eq(orders.id, orderId));
     await returnPromoUse(db, order.promoId);
     return true;
   });
@@ -657,6 +954,7 @@ async function releaseStaleHold(provider: PaymentProvider, restaurantId: string,
   return released ? "released" : "skipped";
 }
 
+/** Checks pending Stripe refunds even if a refund webhook was delayed or missed. */
 export async function reconcilePendingRefunds(limit = 12): Promise<number> {
   const due = await pool.query("select * from stripe_refunds_due($1)", [limit]);
   if (due.rows.length === 0) return 0;
@@ -667,22 +965,34 @@ export async function reconcilePendingRefunds(limit = 12): Promise<number> {
   let reconciled = 0;
   for (let index = 0; index < due.rows.length; index += 4) {
     await Promise.all(due.rows.slice(index, index + 4).map(async (row) => {
-      const failed = await withTenant(row.restaurant_id, async (db) => {
-        const [order] = await db.select().from(orders).where(eq(orders.id, row.order_id)).for("update");
-        if (!order) return;
+      // Read what to ask about, ask the provider with no transaction open, then record the answer under a short lock.
+      const check = await withTenant(row.restaurant_id, async (db) => {
+        const [order] = await db.select().from(orders).where(eq(orders.id, row.order_id));
+        if (!order || paymentOperationInProgress(order)) return null;
         const payment = await loadPayment(db, order.id);
-        if (!payment?.refundId || payment.refundStatus !== "pending" || payment.provider !== provider.name) return;
-        if (payment.refundCheckedAt && Date.now() - payment.refundCheckedAt.getTime() < 2 * 60_000) return;
-        try {
-          const refund = await retrieve(payment.refundId, await paymentAccount(db, order));
-          await recordRefund(db, order, payment, refund, payment.refundAttempt, new Date());
-          if (refund.status !== "pending") reconciled++;
-        } catch {
-          await db.update(payments).set({ refundCheckedAt: new Date() }).where(eq(payments.id, payment.id));
-          return true;
-        }
+        if (!payment?.refundId || payment.refundStatus !== "pending" || payment.provider !== provider.name) return null;
+        if (payment.refundCheckedAt && Date.now() - payment.refundCheckedAt.getTime() < 2 * 60_000) return null;
+        return { paymentId: payment.id, refundId: payment.refundId, attempt: payment.refundAttempt, account: await paymentAccount(db, order) };
       });
-      if (failed) await alert("refund-reconciliation", "Could not reconcile a pending refund", { orderId: row.order_id });
+      if (!check) return;
+      let refund: Refund;
+      try {
+        refund = await retrieve(check.refundId, check.account);
+      } catch {
+        await withTenant(row.restaurant_id, (db) => db.update(payments).set({ refundCheckedAt: new Date() }).where(eq(payments.id, check.paymentId)))
+          .catch(() => undefined);
+        await alert("refund-reconciliation", "Could not reconcile a pending refund", { orderId: row.order_id });
+        return;
+      }
+      const recorded = await withTenant(row.restaurant_id, async (db) => {
+        const [order] = await db.select().from(orders).where(eq(orders.id, row.order_id)).for("update");
+        const payment = order ? await loadPayment(db, order.id) : undefined;
+        // Something else settled this refund while the provider was being asked.
+        if (!order || !payment || payment.refundId !== check.refundId || payment.refundStatus !== "pending") return false;
+        await recordRefund(db, order, payment, refund, check.attempt, new Date());
+        return true;
+      });
+      if (recorded && refund.status !== "pending") reconciled++;
     }));
   }
 
@@ -734,10 +1044,10 @@ export type HistoryFilter = { status?: "active" | "completed" | "closed"; type?:
 const ACTIVE = ["awaiting_acceptance", "accepted", "ready"];
 const CLOSED = ["declined", "cancelled", "expired", "payment_failed"];
 
-/** Recent orders, newest first, for the orders page and the dashboard. Excludes cards still being entered online. */
+/** Recent orders, newest first, for the orders page and the dashboard. Excludes card checkouts never paid for. */
 export async function listOrderHistory(db: Tx, filter: HistoryFilter = {}) {
   const limit = Math.min(Math.max(filter.limit ?? 25, 1), 100);
-  const conditions = [sql`${orders.status} <> 'pending_payment'`];
+  const conditions = [sql`${orders.status} not in ('pending_payment', 'abandoned')`];
   if (filter.status === "active") conditions.push(inArray(orders.status, ACTIVE));
   if (filter.status === "completed") conditions.push(eq(orders.status, "completed"));
   if (filter.status === "closed") conditions.push(inArray(orders.status, CLOSED));
