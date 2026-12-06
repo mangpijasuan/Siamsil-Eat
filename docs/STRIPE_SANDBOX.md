@@ -66,6 +66,11 @@ Redeploy after changing them. Do not paste the keys anywhere else.
    - `refund.created`
    - `refund.updated`
    - `refund.failed`
+   - `charge.dispute.created`
+   - `charge.dispute.updated`
+   - `charge.dispute.closed`
+
+   Without the dispute events, chargebacks are not recorded or alerted.
 4. Copy the endpoint's signing secret (`whsec_...`) into `STRIPE_WEBHOOK_SECRET` and redeploy.
 
 Local option: run `stripe listen --forward-connect-to localhost:3000/api/webhooks/stripe`. It prints a `whsec_...` secret for that session; use it as `STRIPE_WEBHOOK_SECRET`.
@@ -88,6 +93,7 @@ Use these in test mode, any future expiry date, any 3-digit CVC and any postal c
 | `4000 0000 0000 0002` | Card is declined |
 | `4000 0000 0000 9995` | Declined for insufficient funds |
 | `4000 0025 0000 3155` | Asks for 3D Secure authentication |
+| `4000 0000 0000 0259` | Payment succeeds, then the customer disputes it (used in the dispute scenario) |
 
 Stripe's own testing page is the authority for card numbers and may add more, including one for a refund that fails. Check it before the failed-refund scenario.
 
@@ -151,12 +157,31 @@ For each one, write down what you did, what you saw in Siamsil and what you saw 
 
 At the end of the session, compare `/reports` for the test period with the Stripe Dashboard: sales, refunds and fees must agree. Stripe has the exact card fees; Siamsil shows an estimate (2.9% + 30 cents), so card fees will differ slightly and that is expected. Sales and refunds must match exactly.
 
-### Also try (not in the checklist's list, but cheap now)
+### Abandoned checkout
+
+1. Start a pickup checkout so the card form shows, then close the tab without paying. Use a promo code if you want to check it is given back.
+2. Wait about 31 minutes (30 minutes, plus the worker's next minute).
+3. **Pass:** in Stripe the payment is **Canceled** (reason: abandoned). The order never appeared in the kitchen or in Orders, and the promo code's use is back.
+
+### Refund made in the Stripe Dashboard
+
+1. Accept a paid order. In the Stripe Dashboard (on the connected account) refund **part** of it.
+2. **Pass:** an alert says part of a card payment was refunded in the Stripe Dashboard; the order itself is unchanged; `/reports` includes the refund.
+3. Refund the rest in the Dashboard. **Pass:** the order now shows as refunded, and nothing is refunded twice.
+
+### Dispute
+
+1. Pay an order with `4000 0000 0000 0259` and accept it. Stripe opens a dispute on it shortly after.
+2. **Pass:** an alert says a customer disputed a card payment and to respond in the Stripe Dashboard before the deadline.
+3. In the Dashboard, submit evidence with the text `losing_evidence` (Stripe test mode then closes the dispute as lost). **Pass:** a closing alert says the dispute was lost, and in `/reports` the lost amount comes off "What you keep" for the period it closed.
+4. Repeat with a new order and the evidence text `winning_evidence`. **Pass:** a closing alert says it was won, and "What you keep" is unchanged.
+
+Stripe's testing page is the authority for these test cards and evidence values; check it if a step behaves differently.
+
+### Also try
 
 - **3D Secure:** pay with `4000 0025 0000 3155` and complete the challenge. The order must still arrive once.
 - **Closing the tab mid-payment:** start paying, close the tab after authorizing, and reopen the order link. The order should still be there and in the right state.
-- **Partial or dashboard refunds:** refund an order directly in the Stripe Dashboard. Siamsil does not reconcile refunds made outside the app yet; note what the app shows. This is a known gap in [LAUNCH_CHECKLIST.md](LAUNCH_CHECKLIST.md).
-- **Disputes:** Siamsil has no dispute handling yet. Note it, do not test it.
 
 ## If something goes wrong
 
