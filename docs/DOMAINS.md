@@ -7,12 +7,36 @@ Where Siamsil Restaurant lives on the internet today, how to keep it movable, an
 | Question | Decision | Status |
 | --- | --- | --- |
 | Run on `siamsil.org` now, and move to `siamsil.com` later? | Yes. Nothing about launch waits for `.com`. | Recommended, founder to confirm |
-| Production address of Siamsil Restaurant | One address, chosen **once, before any QR code is printed**. Suggested: `app.siamsil.org` for sign-in and the dashboard. | **Founder to choose** |
+| Production address of Siamsil Restaurant | One address, chosen **once, before any QR code is printed**, because a printed code carries its address for years. **First check whether `siamsil.com` can be bought at a reasonable price.** If it can, use it from day one for the commercial product and keep `.org` for staging and the mission site. If the product stays on `.org`, use a neutral name such as `app.siamsil.org`, not `eat.siamsil.org`: the product name is not settled. | **Founder to choose** |
 | Staging address | `steos-staging.siamsil.org` (exists) | In use |
 | Product subdomain per industry (`restaurant.siamsil.org`, `retail.siamsil.org` ...) | Not now. Siamsil is one multi-tenant platform with configurable modules, not an app per industry (see [PRODUCT_VISION.md](PRODUCT_VISION.md)). Use the product name for the product. | Recommended |
 | Separate `id`, `api`, `console`, `docs`, `help`, `status` services | Not now. Sign-in and the API live inside this app. Add a subdomain when a separate system really exists. `status` and `docs` are the likely first. | Recommended |
-| Keep both `siamsil.org` and `siamsil.com` long term | Yes. `.com` for the commercial brand, `.org` for the public and educational mission. | Founder's strategy |
+| Keep both `siamsil.org` and `siamsil.com` long term | Yes. `.com` for the commercial brand, `.org` for literature, education and cultural preservation, and `.tech` for developer services and infrastructure **only when those exist**. Today `siamsil.org` is also the corporate site; that content moves to `.com` later, with permanent redirects. | Founder's strategy |
 | A restaurant's own domain (such as `order.zogamcafe.com`) | Not built. Customers of ChowNow and TapTapEat expect it. Treat as a later feature, see below. | Not built |
+
+## Proposed address structure
+
+The founder's proposal for the Siamsil ecosystem, with the status of each address. Keep every existing route and deployment as it is. An address is **reserved** on paper but not deployed until something real is behind it, because an empty "coming soon" site weakens trust and adds certificates, email setup and monitoring.
+
+| Division | Proposed address | Status | Notes |
+| --- | --- | --- | --- |
+| Siamsil Technologies (corporate) | `siamsil.org` | Primary now | Becomes the literature and mission site once `siamsil.com` exists; plan the redirects for that day |
+| Siamsil Restaurant (this app) | See "Production address" above | **Decision open** | Staging is `steos-staging.siamsil.org` |
+| Siamsil Literature | `siamsil.org/literature` | Proposed | The others are subdomains. A path shares cookies and security with the main site, so `literature.siamsil.org` is more consistent. Fine for static content either way |
+| Siamsil Intelligence | `ai.siamsil.org` | Reserved, not deployed | |
+| Siamsil Eat | `eat.siamsil.org` | **Not recommended yet** | The name is not settled (`lib/branding.ts` and [PRODUCT_NAMES.md](PRODUCT_NAMES.md) say Siamsil Restaurant). A QR code printed with `eat.` carries that word for years |
+| Siamsil Pay | `pay.siamsil.org` | **Hold back** | Payments are powered by Stripe and Siamsil does not hold money. A "pay" address suggests it does, and there is no product behind it |
+| Siamsil Web Services | `cloud.siamsil.org` | Reserved, not deployed | |
+| Siamsil ID | `id.siamsil.org` | Reserved, not deployed | Sign-in lives inside this app. See the cookie rule below before building a shared sign-in |
+| Siamsil Developers | `developer.siamsil.org` | Reserved, not deployed | `siamsil.tech` is the likely long-term home |
+
+## Rules that keep it movable
+
+- **Session cookies stay host-only** (as `sr_session` is today). A cookie shared across `*.siamsil.org` can be read or overwritten by every sibling subdomain.
+- **Never put restaurant or customer content on a subdomain of a domain whose cookies are shared.** Restaurant sites, if they are ever offered, go on a separate domain (for example `siamsil.site`), not `zogam.siamsil.org`.
+- **One purpose per domain.** Do not host the commercial product on a domain whose long-term purpose is the mission site, unless you accept years of redirects.
+- **Every address comes from configuration** (`APP_URL`), never from code. Table QR codes are the one exception: they take the address of the page that prints them, so print them only from the final address.
+- **Create an address when something exists behind it,** and with its own certificate, email sender and monitoring.
 
 ## What depends on the domain today
 
@@ -58,4 +82,5 @@ Test the whole sequence on staging first, with a staging name on the new domain,
 
 - Restaurant-owned domains. Needs a design: a domain-to-restaurant lookup, a certificate per domain, and sign-in kept on the platform address. Raise it as a roadmap item (see [PRODUCT_ROADMAP.md](PRODUCT_ROADMAP.md)) before building.
 - A shared sign-in across Siamsil products. Do not build it until there is a second product that needs it.
+- Tenant (restaurant) sites on their own addresses. See the rules above.
 - Choosing, buying or pointing DNS for any domain. Founder.
