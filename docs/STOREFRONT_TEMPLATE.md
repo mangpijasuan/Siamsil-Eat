@@ -1,14 +1,30 @@
 # Siamsil Restaurant — Storefront Template System v1.1
 
-**Status: owner-approved product direction; specification only.** The collection and Design Studio are future work, not a prerequisite for the first commercial launch. Resolve the kitchen connectivity issue, run and record the Stripe sandbox scenarios, and prioritize the first paying restaurant under [the 90-day plan](90_DAY_EXECUTION_PLAN.md). No implementation, production deployment or claim of certification follows from this document. PR #42 remains open and is outside this work.
+**Status: owner-approved product direction. A first version of all ten layouts is on `main`, switched off for guests; the Design Studio is future work.** Neither is a prerequisite for the first commercial launch. Resolve the kitchen connectivity issue, run and record the Stripe sandbox scenarios, and prioritize the first paying restaurant under [the 90-day plan](90_DAY_EXECUTION_PLAN.md). No production deployment or claim of certification follows from this document. PR #42 remains open and is outside this work.
 
 ## Collection and design foundation
 
 The [official registry](design/storefront/REGISTRY.md) defines ST-001 through ST-010 and links individual specifications. Each template has its own typography, responsive header, navigation, hero, menu, cards, category controls, interactions and footer—not merely a palette change. Merchant brand overrides must remain accessible. The uploaded Figma Restaurant Ordering UI is the primary visual reference for Signature and the shared component foundation; the source-inspected layout mapping and prototype limitations are in [Signature](design/storefront/templates/signature.md). Rendered appearance, rights, accessibility and implementation remain to be verified. Specifications are design intent, not a claim that the reference was implemented or fully audited.
 
-Today `restaurants.branding` supports validated colors, a locally provisioned logo, tagline, menu search and favorites; the owner-facing editor offers a subset. It is not a ten-template engine, upload system or publishing studio. See [architecture](ARCHITECTURE.md). Preserve Zogam Cafe's existing look and behavior until a separately reviewed migration and opt-in rollout.
+Today `restaurants.branding` supports validated colors, a locally provisioned logo, tagline, menu search, favorites and a `template` choice (one of the ten IDs); the owner-facing editor offers a subset. It is not an upload system or publishing studio. See [architecture](ARCHITECTURE.md). Preserve Zogam Cafe's existing look and behavior until a separately reviewed migration and opt-in rollout.
 
 The [visual direction and first Signature implementation slice](design/storefront/VISUAL_DIRECTION.md) maps the owner's twelve reference screenshots to the collection and records the work needed for the first implementation PR.
+
+## Implementation status
+
+Last updated 6 December 2026.
+
+| | State |
+| --- | --- |
+| Ten layouts (`app/r/[slug]/storefront-designs.ts`, `storefront-templates.css`) | On `main` ([#66](https://github.com/mangpijasuan/Siamsil-Restaurant/pull/66), [#84](https://github.com/mangpijasuan/Siamsil-Restaurant/pull/84)). First versions: each has its own hero and menu layout and accent, not yet the full per-template typography, header, footer and interaction detail written in the template pages. |
+| Guests see a chosen design | **Off.** Only when `STOREFRONT_TEMPLATES_ENABLED=true` is set on the web app. Unset, every guest gets the current storefront and owners cannot publish a design. See [STOREFRONT_DESIGN_ROLLOUT.md](STOREFRONT_DESIGN_ROLLOUT.md) and [DEPLOYMENT.md](DEPLOYMENT.md). |
+| Owner preview | Done: a design picker and an owner-only read-only preview on real menu data (`/r/preview/<design>`), which cannot take orders. |
+| Safe reading and editing | Done ([#81](https://github.com/mangpijasuan/Siamsil-Restaurant/pull/81), [#83](https://github.com/mangpijasuan/Siamsil-Restaurant/pull/83)): an unknown design name falls back to the current storefront without losing the restaurant's branding; saving other branding keeps the saved design; a design alone is not custom branding. |
+| Browser tests | Each design at phone, tablet and desktop sizes, light and dark, with and without photos; one guest checkout per design. Not yet visual-regression baselines or an accessibility audit. |
+| Design Studio (drafts, publish history, rollback, uploads, customization) | Not built. |
+| Accessibility (WCAG 2.2 AA), real-device checks, performance budgets | Not done. |
+
+Phases 1 to 5 of the roadmap below therefore have a first version on `main`, switched off; Phases 6 and 7 are not started. Turning designs on for a real restaurant is a founder decision.
 
 ## Shared commerce and boundaries
 
@@ -32,7 +48,7 @@ Run cross-template functional regression for menu availability, modifiers, cart,
 
 ## Implementation roadmap
 
-These phases are sequenced future increments, subject to the launch gates and separate implementation review; each can be split into small PRs.
+These phases are sequenced increments (see the implementation status above), subject to the launch gates and separate implementation review; each can be split into small PRs.
 
 1. Shared design system and template engine, versioned configuration and safe fallback.
 2. Signature and opt-in Zogam Cafe integration, preserving existing branding.

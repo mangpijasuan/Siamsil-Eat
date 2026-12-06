@@ -1,6 +1,6 @@
 # ST-008 — Urban
 
-**Status:** Proposed; no template implementation or certification is implied. **Market:** Street food, fusion and ghost kitchens. **Personality:** Contemporary.
+**Status:** First version built and on `main`, switched off for guests (`STOREFRONT_TEMPLATES_ENABLED`); owners can preview it. It has not been checked against the acceptance criteria below, and no accessibility or payment certification is implied. See the [implementation status](../../../STOREFRONT_TEMPLATE.md#implementation-status). **Market:** Street food, fusion and ghost kitchens. **Personality:** Contemporary.
 
 ## Visual direction
 

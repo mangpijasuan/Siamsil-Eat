@@ -1,4 +1,4 @@
-# Storefront visual direction and first implementation slice
+# Storefront visual direction and first implementation slice (history)
 
 Status: design planning only. These are visual inspirations supplied by the owner, not assets or designs licensed for reproduction. Do not copy another brand's logo, exact layout, text, photographs or distinctive artwork. Create original Siamsil designs using merchant-owned or appropriately licensed imagery, fonts and assets.
 
@@ -33,7 +33,9 @@ Future merchant workflow: guide image selection and consent to use photos; offer
 
 Acceptance: real-device evidence for supported phone formats and orientation; large or unsupported files fail helpfully; changes appear only for the correct tenant; published images load quickly; sparse menus remain attractive; and editing or replacing a photo does not change orders, prices or payment settings. Crop, rotation, focal-point editing and cross-device studio previews are planned capabilities, not verified as currently available.
 
-## First implementation slice — Signature (planned)
+## First implementation slice — Signature
+
+*This plan has been carried out: Signature and the other nine layouts are on `main`, switched off for guests. The steps below are kept as the original plan; the [implementation status](../../STOREFRONT_TEMPLATE.md#implementation-status) says what is and is not done. Steps 4 to 6 (real-device and accessibility checks, sandbox evidence, owner review) are still open.*
 
 After launch priorities permit, prepare a separate small implementation PR based on the current merged code:
 

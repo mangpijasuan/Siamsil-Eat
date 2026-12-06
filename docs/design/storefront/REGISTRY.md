@@ -1,6 +1,6 @@
 # Storefront template registry
 
-Owner-approved product direction; all ten entries are proposed, not implemented. IDs are stable identifiers; names are display labels. See [the authoritative specification](../../STOREFRONT_TEMPLATE.md).
+Owner-approved product direction; a first version of all ten is on `main`, switched off for guests (see the [implementation status](../../STOREFRONT_TEMPLATE.md#implementation-status)); none is certified. IDs are stable identifiers; names are display labels. See [the authoritative specification](../../STOREFRONT_TEMPLATE.md).
 
 | ID | Template | Target market | Personality | Specification | Phase |
 | --- | --- | --- | --- | --- | --- |
