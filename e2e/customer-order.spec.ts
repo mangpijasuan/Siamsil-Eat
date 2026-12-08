@@ -31,6 +31,13 @@ test("a customer orders a dish with a required choice and pays; the kitchen acce
   await expectNoSidewaysScroll(page);
   await expect(page.locator("main")).toContainText(/kitchen/i);
 
+  // A guest with an order in progress can go back to the menu, and is told that doing so does not affect the order.
+  const back = page.getByRole("link", { name: /Back to the menu/ });
+  await expect(back).toBeVisible();
+  await expect(back).toHaveAttribute("href", "/r/e2e-kitchen");
+  await expect(page.getByText(/Leaving this page does not affect your order/)).toBeVisible();
+  await expectNoSidewaysScroll(page);
+
   // The kitchen (signed in as the owner) sees the order and accepts it through the API the kitchen screen uses.
   const owner = await browser.newContext({ storageState: AUTH.owner, baseURL: testInfo.project.use.baseURL });
   const listed = await owner.request.get("/api/staff/orders");
