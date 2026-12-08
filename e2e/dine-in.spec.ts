@@ -16,6 +16,10 @@ test("a guest orders from a table's QR code and pays later; the page follows the
   // At a table the cart already holds the details and the two ways to pay.
   await page.getByRole("button", { name: /pay later at the table/i }).click();
   await page.waitForURL(/\/order\//);
+  // The order is placed, so the table's cart is empty: "Order more" must not start from the same dishes.
+  const carts = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("cart:")).map((k) => localStorage.getItem(k)));
+  expect(carts.length).toBeGreaterThan(0);
+  expect(carts.every((c) => c === "[]")).toBe(true);
   await expectNoSidewaysScroll(page);
   await expect(page.locator("main")).toContainText(/kitchen/i);
   // A seated guest goes back to the same table's menu, not to the pickup storefront.

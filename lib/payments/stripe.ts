@@ -1,5 +1,6 @@
 import Stripe from "stripe";
 import { HttpError } from "../http";
+import { log } from "../log";
 import type { Authorization, AuthorizationInput, PaymentEvent, PaymentProvider, Refund, RefundInput } from "./provider";
 
 /**
@@ -53,6 +54,24 @@ export class StripeProvider implements PaymentProvider {
     }
   }
 
+  async releaseUnpaid(id: string, account: string | null): Promise<"released" | "authorized"> {
+    const options = { stripeAccount: account ?? undefined };
+    const paid = (status: Stripe.PaymentIntent.Status) => status === "requires_capture" || status === "processing" || status === "succeeded";
+    const intent = await this.stripe.paymentIntents.retrieve(id, undefined, options);
+    if (paid(intent.status)) return "authorized";
+    if (intent.status === "canceled") return "released";
+    try {
+      await this.stripe.paymentIntents.cancel(id, { cancellation_reason: "abandoned" }, { ...options, idempotencyKey: `abandon-${id}` });
+    } catch (error) {
+      // The card may have gone through, or another cancel won, between the two calls.
+      const again = await this.stripe.paymentIntents.retrieve(id, undefined, options);
+      if (again.status === "canceled") return "released";
+      if (paid(again.status)) return "authorized";
+      throw error;
+    }
+    return "released";
+  }
+
   async refund(input: RefundInput): Promise<Refund> {
     const refund = await this.stripe.refunds.create({
       payment_intent: input.providerPaymentId,
@@ -88,28 +107,75 @@ export class StripeProvider implements PaymentProvider {
     if (event.type === "refund.created" || event.type === "refund.updated" || event.type === "refund.failed") {
       const refund = event.data.object;
       const intentId = typeof refund.payment_intent === "string" ? refund.payment_intent : refund.payment_intent?.id;
-      if (!intentId) return null;
+      // A refund Siamsil cannot use is still returned, without an order, so it raises the unmatched-event alert.
+      const unmatched = (warning: string, fields: Record<string, unknown> = {}): PaymentEvent => {
+        log.warn(warning, { eventId: event.id, ...fields });
+        return { eventId: event.id, type: "refund", occurredAt, providerPaymentId: intentId ?? "", restaurantId: null, orderId: null, account: event.account ?? null };
+      };
+      if (!intentId) return unmatched("stripe.refund_without_payment");
       const base = { eventId: event.id, type: "refund" as const, occurredAt, providerPaymentId: intentId, account: event.account ?? null };
       const attemptMetadata = refund.metadata?.refund_attempt;
       if (attemptMetadata === undefined) {
-        if (!event.account || refund.status !== "succeeded" || refund.currency !== "usd" || refund.amount <= 0) return null;
-        // Dashboard refunds have no order metadata. Read the original direct charge's PaymentIntent.
-        const intent = await this.stripe.paymentIntents.retrieve(intentId, undefined, { stripeAccount: event.account });
-        if (intent.amount_received !== refund.amount) return null;
+        // A refund made in the Stripe Dashboard. It is only recorded once it has succeeded; Stripe sends refund.updated
+        // when a pending one does. Anything else is logged, never dropped silently.
+        if (refund.status !== "succeeded") {
+          log.info("stripe.outside_refund_not_final", { eventId: event.id, refundStatus: refund.status });
+          return null;
+        }
+        if (!event.account || refund.currency !== "usd" || refund.amount <= 0) {
+          return unmatched("stripe.outside_refund_unusable", { connected: !!event.account, currency: refund.currency, amount: refund.amount });
+        }
+        // Dashboard refunds have no order metadata. Read the original direct charge's PaymentIntent, and the platform's
+        // application fee on its charge, which says how much of Siamsil's fee was given back (a Dashboard refund keeps
+        // it unless "refund application fee" was chosen).
+        const intent = await this.stripe.paymentIntents.retrieve(intentId, { expand: ["latest_charge"] }, { stripeAccount: event.account });
+        const charge = typeof intent.latest_charge === "object" ? intent.latest_charge : null;
+        const feeId = typeof charge?.application_fee === "string" ? charge.application_fee : charge?.application_fee?.id;
+        const fee = feeId ? await this.stripe.applicationFees.retrieve(feeId) : null;
         return {
           ...base,
           restaurantId: intent.metadata?.restaurant_id ?? null,
           orderId: intent.metadata?.order_id ?? null,
-          refund: { id: refund.id, status: "succeeded", attempt: null, amountCents: refund.amount },
+          refund: { id: refund.id, status: "succeeded", attempt: null, amountCents: refund.amount, feeRefundedTotalCents: fee ? fee.amount_refunded : null },
         };
       }
       const attempt = Number(attemptMetadata);
-      if (!Number.isSafeInteger(attempt) || attempt < 1) return null;
+      if (!Number.isSafeInteger(attempt) || attempt < 1) return unmatched("stripe.refund_bad_attempt", { attempt: attemptMetadata });
       return {
         ...base,
         restaurantId: refund.metadata?.restaurant_id ?? null,
         orderId: refund.metadata?.order_id ?? null,
         refund: { id: refund.id, status: refundStatus(refund.status), attempt },
+      };
+    }
+
+    if (event.type.startsWith("charge.dispute.")) {
+      const dispute = event.data.object as Stripe.Dispute;
+      const details = { id: dispute.id, amountCents: dispute.amount, reason: dispute.reason, status: dispute.status, openedAt: new Date(dispute.created * 1000) };
+      // A dispute that cannot be placed is still returned, without an order, so it raises the unmatched-event alert.
+      const unmatched = (warning: string): PaymentEvent => {
+        log.warn(warning, { eventId: event.id });
+        return { eventId: event.id, type: "dispute", occurredAt, providerPaymentId: "", restaurantId: null, orderId: null, account: event.account ?? null, dispute: details };
+      };
+      if (!event.account) return unmatched("stripe.dispute_without_account");
+      let intentId = typeof dispute.payment_intent === "string" ? dispute.payment_intent : dispute.payment_intent?.id ?? null;
+      if (!intentId) {
+        const charge = typeof dispute.charge === "string"
+          ? await this.stripe.charges.retrieve(dispute.charge, undefined, { stripeAccount: event.account })
+          : dispute.charge;
+        intentId = typeof charge.payment_intent === "string" ? charge.payment_intent : charge.payment_intent?.id ?? null;
+      }
+      if (!intentId) return unmatched("stripe.dispute_without_payment");
+      const intent = await this.stripe.paymentIntents.retrieve(intentId, undefined, { stripeAccount: event.account });
+      return {
+        eventId: event.id,
+        type: "dispute",
+        occurredAt,
+        providerPaymentId: intentId,
+        restaurantId: intent.metadata?.restaurant_id ?? null,
+        orderId: intent.metadata?.order_id ?? null,
+        account: event.account,
+        dispute: details,
       };
     }
 

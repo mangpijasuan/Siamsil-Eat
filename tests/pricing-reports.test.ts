@@ -8,7 +8,8 @@ import { POST as webhook } from "../app/api/webhooks/stripe/route";
 import { POST as accept } from "../app/api/staff/orders/[id]/accept/route";
 import { POST as cancelOrder } from "../app/api/staff/orders/[id]/cancel/route";
 import { PUT as putHours } from "../app/api/staff/hours/route";
-import { GET as getPricing, PUT as putPricing } from "../app/api/staff/pricing/route";
+import { GET as getPricing } from "../app/api/staff/pricing/route";
+import { setPricingPlan } from "../lib/pricing-admin";
 import { GET as getReport } from "../app/api/staff/reports/summary/route";
 import { asOwner, createFixture, deleteFixture, type Fixture } from "./helpers";
 
@@ -75,7 +76,7 @@ afterAll(async () => {
   await pool.end();
 });
 
-describe("choosing a plan", () => {
+describe("pricing plans", () => {
   it("lists plans with estimates for the owner only", async () => {
     const res = await getPricing(req("GET", ownerToken, undefined, "http://localhost/t?monthlySalesCents=1000000&avgOrderCents=3000"), ctx);
     const body = await res.json();
@@ -90,27 +91,14 @@ describe("choosing a plan", () => {
     const before = await order({ pay: false });
     expect((await snapshot(before)).fee_snapshot.plan).toBe("model_b");
 
-    expect((await putPricing(req("PUT", ownerToken, { plan: "model_a" }), ctx)).status).toBe(200);
+    await asOwner((c) => setPricingPlan(c, { restaurant: a.restaurantId, plan: "model_a", by: "test" }));
     const after = await order({ pay: false });
     const s = await snapshot(after);
     expect(s.fee_snapshot).toMatchObject({ plan: "model_a", model: "platform_plus_processing", feeBps: 300 });
     expect(s.fee_cents).toBe(60); // 3% of $20.00
 
     expect((await snapshot(before)).fee_snapshot.plan).toBe("model_b");
-    await putPricing(req("PUT", ownerToken, { plan: "model_b" }), ctx);
-  });
-
-  it("refuses staff, unknown plans and plans that are not available yet", async () => {
-    expect((await putPricing(req("PUT", staffToken, { plan: "model_a" }), ctx)).status).toBe(403);
-    expect((await putPricing(req("PUT", ownerToken, { plan: "nope" }), ctx)).status).toBe(400);
-    expect((await putPricing(req("PUT", ownerToken, { plan: "growth" }), ctx)).status).toBe(409);
-  });
-
-  it("does not change another restaurant's plan", async () => {
-    await putPricing(req("PUT", ownerToken, { plan: "founding" }), ctx);
-    const other = await asOwner((c) => c.query("select pricing_plan, platform_fee_bps from restaurants where id = $1", [b.restaurantId]));
-    expect(other.rows[0]).toMatchObject({ pricing_plan: "model_b", platform_fee_bps: 600 });
-    await putPricing(req("PUT", ownerToken, { plan: "model_b" }), ctx);
+    await asOwner((c) => setPricingPlan(c, { restaurant: a.restaurantId, plan: "model_b", by: "test" }));
   });
 });
 
@@ -134,7 +122,7 @@ describe("sales report", () => {
     expect(r.netSalesCents).toBe(4000);
     const fee = (await snapshot(await lastPaid())).fee_cents;
     expect(r.platformFeeCents).toBe(3 * fee);
-    expect(r.refunds).toEqual({ count: 1, totalCents: 2200 });
+    expect(r.refunds).toEqual({ count: 1, totalCents: 2200, feeRefundedCents: fee, feeWaivedCents: 0 });
     expect(r.averageOrderCents).toBe(2200);
     expect(r.topItems[0]).toMatchObject({ name: "Test dish", quantity: 6, salesCents: 6000 });
     expect(r.days.reduce((s: number, d: { orders: number }) => s + d.orders, 0)).toBe(3);

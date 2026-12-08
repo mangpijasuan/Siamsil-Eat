@@ -7,6 +7,7 @@ import { computeSlots, isOpenNow, type HoursPeriod } from "./hours";
 import { imageUrl } from "./images";
 import { getMenu } from "./menu";
 import { parseBranding, type RestaurantBranding } from "./restaurant-branding";
+import { storefrontPublishingEnabled } from "./storefront-template-release";
 
 export type PublicRestaurant = {
   id: string;
@@ -93,6 +94,7 @@ export function asapPickup(store: Store, now = new Date()): Date | null {
 /** What the public storefront may see. No internal ids, timestamps or soft-deleted rows. */
 export function toPublicStore(store: Store, now = new Date()) {
   const { restaurant, menu, periods } = store;
+  const { template, ...branding } = restaurant.branding;
   const asap = asapPickup(store, now);
   const open = isOpenNow(now, restaurant.timezone, periods);
   return {
@@ -104,7 +106,8 @@ export function toPublicStore(store: Store, now = new Date()) {
       orderingOpen: orderingEnabled(restaurant),
       openNow: open,
       minPrepMinutes: restaurant.minPrepMinutes,
-      branding: restaurant.branding,
+      pickupHours: periods,
+      branding: storefrontPublishingEnabled() && template ? { ...branding, template } : branding,
       // The earliest pickup right now, or null if nothing can be ordered.
       asap: asap?.toISOString() ?? null,
     },

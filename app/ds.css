@@ -931,3 +931,20 @@ body:has(.sidebar) { padding-left: 0 !important; }
 .ds .reorder-copy h2 { display: flex; align-items: center; gap: 8px; font-size: 1.05rem; color: var(--brand); }
 .ds .reorder-items { margin: 4px 0 0; font-weight: 600; overflow-wrap: anywhere; }
 .ds .reorder-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* Signature is opt-in via validated tenant branding. All ordering controls remain shared. */
+.ds .storefront-signature .store-hero { padding-block: 20px; }
+.ds .storefront-signature .store-v2-hero-inner { border-radius: 22px; overflow: hidden; }
+.ds .storefront-signature .store-v2-hero-inner.with-photo { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); min-height: 380px; background: #142820; isolation: isolate; }
+.ds .storefront-signature .store-v2-hero-inner.with-photo .store-v2-hero-photo { position: absolute; inset: 0; z-index: -2; width: 100%; height: 100%; max-height: none; border-radius: 0; object-fit: cover; }
+.ds .storefront-signature .store-v2-hero-inner.with-photo::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, rgba(8, 20, 16, .94), rgba(8, 20, 16, .78) 55%, rgba(8, 20, 16, .38)); }
+.ds .storefront-signature .store-v2-hero-inner.with-photo .store-v2-hero-copy { width: min(650px, 100%); padding: clamp(28px, 6vw, 76px); color: #fff; }
+.ds .storefront-signature .store-v2-hero-inner.with-photo h1, .ds .storefront-signature .store-v2-hero-inner.with-photo .rb-tagline, .ds .storefront-signature .store-v2-hero-inner.with-photo .store-meta { color: #fff; }
+.ds .storefront-signature .store-hero h1, .ds .storefront-signature .menu-heading, .ds .storefront-signature .rb-featured h2 { font-family: Georgia, serif; letter-spacing: -.025em; }
+.ds .storefront-signature .store-layout { padding-top: 36px; }
+.ds .storefront-signature .item-card, .ds .storefront-signature .rb-feature-card { border-radius: 18px; }
+@media (max-width: 699px) {
+  .ds .storefront-signature .store-v2-hero-inner.with-photo { min-height: 320px; align-items: end; }
+  .ds .storefront-signature .store-v2-hero-inner.with-photo::before { background: linear-gradient(0deg, rgba(8, 20, 16, .96), rgba(8, 20, 16, .76) 60%, rgba(8, 20, 16, .35)); }
+  .ds .storefront-signature .store-v2-hero-inner.with-photo .store-v2-hero-copy { padding: 28px; }
+}
