@@ -86,7 +86,7 @@ Size: **S** (a day or less), **M** (a few days), **L** (a week or more).
 - Complex inventory and payroll.
 - Enterprise multi-location features.
 - A major design-system rewrite.
-- **The audit's new names** (Siamsil Eat, Manager). They would replace "Siamsil Ordering" in `lib/branding.ts` and add a product. Diners also should not see a Siamsil product name on a restaurant's own storefront. Settle the product name first ([COMPETITIVE_STRATEGY.md](COMPETITIVE_STRATEGY.md), [PRODUCT_NAMES.md](PRODUCT_NAMES.md)), then change names only through `lib/branding.ts`.
+- **The audit's new names** (Siamsil Eat, Manager). They would replace "Foody Ordering" in `lib/branding.ts` and add a product. Diners also should not see a Siamsil product name on a restaurant's own storefront. Settle the product name first ([COMPETITIVE_STRATEGY.md](COMPETITIVE_STRATEGY.md), [PRODUCT_NAMES.md](PRODUCT_NAMES.md)), then change names only through `lib/branding.ts`.
 
 ## 5. Principle from the audit
 
