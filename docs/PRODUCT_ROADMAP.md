@@ -1,6 +1,6 @@
-# Siamsil Restaurant — product roadmap
+# Foody — product roadmap
 
-Founder-approved 90-day strategy. Dates are targets, not promises; each phase depends on the preceding release gates. Siamsil Restaurant is the selected product name pending commercial trademark clearance.
+Founder-approved 90-day strategy. Dates are targets, not promises; each phase depends on the preceding release gates. Foody is the selected product name pending commercial trademark clearance.
 
 ## Strategy
 

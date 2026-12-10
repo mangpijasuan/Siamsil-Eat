@@ -1,6 +1,6 @@
 # Siamsil Technologies — business software product vision
 
-Siamsil Restaurant is the first industry product of the shared Siamsil business platform, sold as multi-tenant software. A business signs up, says what kind of business it is, and gets the modules it needs on one platform with one login, one customer list and one set of reports. The target market is the United States first, then worldwide.
+Foody is the first industry product of the shared Siamsil business platform, sold as multi-tenant software. A business signs up, says what kind of business it is, and gets the modules it needs on one platform with one login, one customer list and one set of reports. The target market is the United States first, then worldwide.
 
 ## Who it is for
 
@@ -8,14 +8,14 @@ Restaurants and cafes first (built today). Then convenience stores, grocery and 
 
 ## Modules
 
-These are shared platform modules, not independently available products. Siamsil Restaurant is the current industry bundle; Siamsil Retail and Siamsil Church are future industry products, not active builds. Status is honest: only some exist.
+These are shared platform modules, not independently available products. Foody is the current industry bundle; Siamsil Retail and Siamsil Church are future industry products, not active builds. Status is honest: only some exist.
 
 | Module | Responsibility | Status |
 | --- | --- | --- |
 | Siamsil Core | Platform foundation, tenants, staff accounts, roles | Built |
-| Siamsil Ordering | Online ordering and e-commerce | Built for restaurants (storefront, pickup, QR dine-in, checkout) |
-| Siamsil POS | In-person sales | Built for restaurants (till, receipts, discounts, manual payments) |
-| Siamsil KDS | Restaurant kitchen operations | Built |
+| Foody Ordering | Online ordering and e-commerce | Built for restaurants (storefront, pickup, QR dine-in, checkout) |
+| Foody POS | In-person sales | Built for restaurants (till, receipts, discounts, manual payments) |
+| Foody KDS | Restaurant kitchen operations | Built |
 | Payments powered by Stripe | Payment processing and reconciliation | Built on Stripe Connect; sandbox testing and dispute handling pending |
 | Siamsil Customers | CRM and loyalty | Not built (promo codes only) |
 | Siamsil Inventory | Products, stock and inventory | Not built (menu items only) |
