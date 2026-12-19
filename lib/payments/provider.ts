@@ -33,6 +33,16 @@ export type OutsideRefund = {
 /** A customer's dispute (chargeback) of a card payment. */
 export type Dispute = { id: string; amountCents: number; reason: string; status: string; openedAt: Date };
 
+/**
+ * Where a card payment stands at the provider, in our own words. Used to recover when a webhook never arrived.
+ * "authorized" means a hold exists and `amountCents` is the amount held. "unpaid" covers every state where the
+ * customer has not finished paying (no card yet, or a challenge still open).
+ */
+export type AuthorizationState = {
+  status: "unpaid" | "processing" | "authorized" | "captured" | "canceled";
+  amountCents: number;
+};
+
 export type PaymentEvent = {
   eventId: string;
   type: "authorized" | "captured" | "canceled" | "failed" | "refund" | "dispute";
@@ -60,6 +70,8 @@ export interface PaymentProvider {
   /** Returns the whole payment to the customer, including Siamsil's application fee. */
   refund(input: RefundInput): Promise<Refund>;
   retrieveRefund?(id: string, connectedAccountId: string | null): Promise<Refund>;
+  /** Asks the provider where a payment stands. Never changes anything. */
+  retrieveAuthorization?(providerPaymentId: string, connectedAccountId: string | null): Promise<AuthorizationState>;
   /** Checks the signature and translates the event. Returns null for events we do not use. */
   parseWebhook(rawBody: string, signature: string | null): PaymentEvent | null | Promise<PaymentEvent | null>;
   publicConfig(connectedAccountId: string | null): { publishableKey: string | null; connectedAccountId: string | null };

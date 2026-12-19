@@ -1,7 +1,7 @@
 import Stripe from "stripe";
 import { HttpError } from "../http";
 import { log } from "../log";
-import type { Authorization, AuthorizationInput, PaymentEvent, PaymentProvider, Refund, RefundInput } from "./provider";
+import type { Authorization, AuthorizationInput, AuthorizationState, PaymentEvent, PaymentProvider, Refund, RefundInput } from "./provider";
 
 /**
  * Stripe Connect direct charges: the payment lives on the restaurant's own connected account and Siamsil
@@ -91,6 +91,17 @@ export class StripeProvider implements PaymentProvider {
   async retrieveRefund(id: string, account: string | null): Promise<Refund> {
     const refund = await this.stripe.refunds.retrieve(id, undefined, { stripeAccount: account ?? undefined });
     return { id: refund.id, status: refundStatus(refund.status) };
+  }
+
+  async retrieveAuthorization(id: string, account: string | null): Promise<AuthorizationState> {
+    const intent = await this.stripe.paymentIntents.retrieve(id, undefined, { stripeAccount: account ?? undefined });
+    switch (intent.status) {
+      case "requires_capture": return { status: "authorized", amountCents: intent.amount_capturable };
+      case "succeeded": return { status: "captured", amountCents: intent.amount_received };
+      case "canceled": return { status: "canceled", amountCents: 0 };
+      case "processing": return { status: "processing", amountCents: 0 };
+      default: return { status: "unpaid", amountCents: 0 };
+    }
   }
 
   async parseWebhook(rawBody: string, signature: string | null): Promise<PaymentEvent | null> {

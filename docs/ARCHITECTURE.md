@@ -39,7 +39,7 @@ This guide describes the application with every integration step in place: the a
   | Staff sign-in | `auth_issue_login`, `auth_exchange_login`, `auth_session_staff`, `auth_end_session`, `auth_find_staff` |
   | Public lookups | `public_restaurant_by_slug`, `public_order_by_token`, `public_table_by_token`, `public_image` |
   | Staff names for the table board | `tenant_staff_directory` returns display names only, and only for the current restaurant |
-  | Scheduled and shared work | `orders_past_deadline`, `checkouts_abandoned`, `stripe_refunds_due`, `purge_expired_runtime_data`, `prune_orphan_images`, `remove_unused_menu_image`, `record_order_worker_run`, `order_worker_is_healthy`, `touch_table`, `consume_request_budget` |
+  | Scheduled and shared work | `orders_past_deadline`, `checkouts_abandoned`, `stripe_refunds_due`, `pending_payments_due`, `purge_expired_runtime_data`, `prune_orphan_images`, `remove_unused_menu_image`, `record_order_worker_run`, `order_worker_is_healthy`, `touch_table`, `consume_request_budget` |
 
 - **Roles.** Owners manage the menu and photos, hours and ordering settings, floors and tables, promo codes and reports, request a pricing plan, and can cancel an order the kitchen already accepted. Staff run the kitchen, the table board and the till, mark dishes sold out, and can pause or resume ordering. A custom discount at the till is owner-only. Every other setting is owner-only too.
 - **Sign-in.** Staff receive a one-time email link. Opening it displays a confirmation page. Submitting the form exchanges the token for a session and sets an HTTP-only cookie, so an email scanner that opens the link cannot spend it. Login and session tokens are stored as hashes. The confirmation page is rendered by the server under a strict content policy, so it carries its own small stylesheet.
@@ -93,6 +93,8 @@ sequenceDiagram
 ```
 
 The server prices the cart and validates pickup eligibility; prices are never taken from the browser. A checkout retry recovers the saved order when its request fingerprint matches, and a reused key with a different order is refused. Stripe webhook handling verifies the signature, then records the event and applies its state transition in one database transaction. Once authorization is recorded, the kitchen has five minutes to accept. Declining or expiring an order releases its hold. The refund flow tracks pending in-app refunds until Stripe confirms the outcome. Stripe is never called while a database transaction is open: a short transaction checks the order and records which Stripe step it is waiting on (capture, hold release, refund or abandoned-checkout release), the call is made with no lock or connection held, and a second short transaction records the result. While that step is in progress, other actions on the order are refused with "try again in a moment" and Stripe webhooks for it are answered 503 so Stripe retries them. A step left behind by a crash goes stale after two minutes and can be repeated; every Stripe call has a fixed idempotency key, so repeating it never charges, releases or refunds twice. Each app instance uses at most `DB_POOL_MAX` database connections (default 10), and PostgreSQL ends any query after 15 seconds and any transaction left idle for 30.
+
+If the provider's "card authorized" webhook is lost, the order would wait in `pending_payment` with a card hold nobody knows about. Two minutes after checkout the worker starts asking the provider about such orders: a held card on an order up to 10 minutes old is sent to the kitchen, an older one has its hold released and the order is cancelled, and a payment captured or cancelled elsewhere is brought in line. Unpaid checkouts are still released by the abandoned-checkout sweep. See [PAYMENT_RECOVERY.md](PAYMENT_RECOVERY.md). Migration `0024`.
 
 ### Dine-in and paying at the table
 
@@ -173,6 +175,7 @@ The dashboard headlines sales after refunds and compares them with the period ju
 | `0021` | Founder-approved pricing plans: `pricing_plan_requests`, the `pricing_plan_changes` history, and the `restaurants_pricing_guard` and `pricing_plan_requests_guard` triggers |
 | `0022` | Refund ledger (`payment_refunds`) and disputes (`payment_disputes`), backfilled from existing refunds |
 | `0023` | Alert outbox (`alert_outbox`): alerts saved with the change they report and retried until sent |
+| `0024` | `payments.authorization_checked_at` and `pending_payments_due`: recovering card holds whose authorization webhook never arrived |
 
 ## Known limits
 

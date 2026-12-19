@@ -193,6 +193,8 @@ export const payments = pgTable("payments", {
   refundedAt: timestamp("refunded_at", { withTimezone: true }),
   refundId: text("refund_id"),
   refundCheckedAt: timestamp("refund_checked_at", { withTimezone: true }),
+  /** Last time recovery asked the provider about a payment whose "authorized" webhook had not arrived. */
+  authorizationCheckedAt: timestamp("authorization_checked_at", { withTimezone: true }),
   refundAttempt: integer("refund_attempt").notNull().default(0),
   refundStatus: text("refund_status"),
   status: text("status").notNull().default("requires_payment"),
