@@ -30,6 +30,9 @@ How Siamsil Restaurant runs in production. For a step-by-step launch, work throu
 | `ALERT_WEBHOOK_URL` | Optional Slack-compatible alerts, throttled |
 | `ROBOTS_NOINDEX` | Set to `true` on staging only. `/robots.txt` then disallows everything, so search engines do not list a test site. Leave it unset in production. This only asks well-behaved crawlers to stay away; it is not access control (see below) |
 | `ORDER_WORKER_URL` | Optional override for the worker (HTTPS, or loopback HTTP) |
+| `STOREFRONT_TEMPLATES_ENABLED` | Optional, web app only. Set to `true` to let owners publish a storefront design and show it to guests. Unset (the default), guests see the current storefront and owners can only preview designs. Read at runtime, so restart the app after changing it. See [STOREFRONT_DESIGN_ROLLOUT.md](STOREFRONT_DESIGN_ROLLOUT.md) |
+
+**Coolify:** open the web app resource, go to **Environment Variables**, add or change the variable (make sure it is available at runtime), save, then **Redeploy**. A running container keeps its old values until it is redeployed or restarted.
 
 Existing names are kept as they are because production depends on them; see [REBRANDING_MIGRATION.md](REBRANDING_MIGRATION.md).
 
