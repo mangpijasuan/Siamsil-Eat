@@ -41,3 +41,7 @@ Confirm six dish prices, owner email, timezone, tax and hours, fee plans and col
 Small tested changes, independent review, founder approval for merges and financial decisions. Track actual orders, completion rate, payment discrepancies, restaurant savings, contribution margin and support burden. No phase is complete until its exit criteria are evidenced.
 
 The proposed [90-day execution plan](90_DAY_EXECUTION_PLAN.md) (PR #52, pending merge) is the detailed launch tracker; the proposed [product names](PRODUCT_NAMES.md) (PR #51) should be reviewed against the naming decision in [REBRANDING_MIGRATION.md](REBRANDING_MIGRATION.md). No independent commercial product before ten paying restaurant locations, three reliable months, documented support/onboarding, positive contribution margin and no critical payment/security issues. These are expansion gates, not forecast claims.
+
+## Storefront collection — future direction
+
+The owner approved a ten-template collection and a merchant Design Studio as a post-launch product direction, not a condition of the first commercial launch. The phased plan and shared-commerce safeguards are in [STOREFRONT_TEMPLATE.md](STOREFRONT_TEMPLATE.md). Kitchen connectivity, Stripe sandbox validation and the first paying restaurant remain priorities. No template, studio feature or pricing change is delivered by this decision.

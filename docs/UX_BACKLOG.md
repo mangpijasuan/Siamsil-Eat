@@ -98,3 +98,7 @@ The product needs a clearer hierarchy more than it needs more features: ordering
 - Preserve working behavior: server-side pricing, payments, roles, and tenant isolation do not change as part of a visual change.
 - Reuse the design system tokens. No hardcoded colors.
 - Do not start an "After launch" item before the first restaurant has paid and the launch gates are met.
+
+## Storefront collection — after launch
+
+The owner approved ten distinct template directions and a future merchant Design Studio. See [the specification](STOREFRONT_TEMPLATE.md) and [registry](design/storefront/REGISTRY.md). This is planned work, not a first-launch gate; preserve launch priorities, merchant data and shared checkout. Break implementation into separately reviewed increments.
