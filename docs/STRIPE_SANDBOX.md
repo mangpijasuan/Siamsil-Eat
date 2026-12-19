@@ -178,6 +178,10 @@ At the end of the session, compare `/reports` for the test period with the Strip
 
 Stripe's testing page is the authority for these test cards and evidence values; check it if a step behaves differently.
 
+### J. Missed authorization webhook
+
+An authorized card whose webhook never arrives must not stay invisible. Follow part A and part B of [PAYMENT_RECOVERY.md](PAYMENT_RECOVERY.md#testing-it-in-the-stripe-sandbox-test-keys-only): with the webhook disabled, a recent order reaches the kitchen within a few minutes, and an old one has its hold released and shows as Cancelled. Resent events afterwards change nothing.
+
 ### Also try
 
 - **3D Secure:** pay with `4000 0025 0000 3155` and complete the challenge. The order must still arrive once.

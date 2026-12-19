@@ -60,7 +60,7 @@ Each passes only when Siamsil and the Stripe Dashboard agree. Steps are in [STRI
 | [ ] | Partial refund in the Stripe Dashboard | Order unchanged, alert says part was refunded, reports show the refund |
 | [ ] | Dispute opened (`4000 0000 0000 0259`) | "Customer disputed a card payment" alert arrives |
 | [ ] | Dispute lost and won | Closing alert for each; a lost dispute comes off "What you keep" in reports, a won one does not |
-| [ ] | Missed authorization webhook (only once [#70](https://github.com/mangpijasuan/Siamsil-Restaurant/pull/70) is merged) | Steps A and B in [PAYMENT_RECOVERY.md](PAYMENT_RECOVERY.md) pass |
+| [ ] | J. Missed authorization webhook | Steps A and B in [PAYMENT_RECOVERY.md](PAYMENT_RECOVERY.md) pass |
 | [ ] | I. Reports match Stripe | Sales and refunds match exactly; card fees differ only by Stripe's actual fee versus Siamsil's estimate |
 
 ## 5. The rest of the app on staging
