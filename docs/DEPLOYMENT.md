@@ -1,6 +1,6 @@
 # Deployment
 
-How Siamsil Restaurant runs in production. For a step-by-step launch, work through the launch checklist and the hosting guide when they are available in this repository.
+How Foody runs in production. For a step-by-step launch, work through the launch checklist and the hosting guide when they are available in this repository.
 
 ## Parts
 

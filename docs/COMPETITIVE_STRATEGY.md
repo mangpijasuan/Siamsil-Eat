@@ -1,6 +1,6 @@
 # Competitive strategy
 
-How Siamsil Restaurant takes the strengths of the main restaurant-ordering systems and goes after their weaknesses. This page is strategy and a build ordering. It does not set prices, fees or features. [COMPETITIVE_COMPARISON.md](COMPETITIVE_COMPARISON.md) holds the verified ChowNow numbers; this page builds on it.
+How Foody takes the strengths of the main restaurant-ordering systems and goes after their weaknesses. This page is strategy and a build ordering. It does not set prices, fees or features. [COMPETITIVE_COMPARISON.md](COMPETITIVE_COMPARISON.md) holds the verified ChowNow numbers; this page builds on it.
 
 **Status, 2026-12-01:** the product is not live. Zogam Cafe is the pilot, and the Stripe sandbox run, staging checks and owner confirmations are still open ([90_DAY_EXECUTION_PLAN.md](90_DAY_EXECUTION_PLAN.md), [LAUNCH_EVIDENCE.md](LAUNCH_EVIDENCE.md)). Nothing below is a reason to start building something before the first restaurant pays.
 
@@ -62,7 +62,7 @@ Only items that help Zogam and the next few restaurants are "Now" or "Next". Eve
 
 ## 5. The name
 
-The founder intends to keep the Siamsil name and call the restaurant product **SiamsilEat**. `main` currently says **Siamsil Restaurant** (`lib/branding.ts`, PR #55), and [PRODUCT_NAMES.md](PRODUCT_NAMES.md) describes it. Nothing has been renamed.
+The founder intends to keep the Siamsil name and call the restaurant product **SiamsilEat**. `main` currently says **Foody** (`lib/branding.ts`, PR #55), and [PRODUCT_NAMES.md](PRODUCT_NAMES.md) describes it. Nothing has been renamed.
 
 Before adopting it: a trademark and domain check; say the name aloud next to "Uber Eats" and "Stripe"; ask a few restaurant owners; and decide whether "Eat" suggests a consumer app, since diners see the restaurant's brand, not ours. If it is adopted, the change is in `lib/branding.ts` and the docs, and should not happen during the pilot.
 
@@ -80,7 +80,7 @@ Before adopting it: a trademark and domain check; say the name aloud next to "Ub
 
 ## 7. Decisions for the founder
 
-- The restaurant product name: Siamsil Restaurant (on `main`) or SiamsilEat.
+- The restaurant product name: Foody (on `main`) or SiamsilEat.
 - Whether "Now" items one and two (ready messages, wallet payments) must exist before the first live order.
 - How much time to give to self-serve onboarding before the second restaurant.
 - Pricing. Nothing here changes it.

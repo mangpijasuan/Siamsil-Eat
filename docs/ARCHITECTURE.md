@@ -1,6 +1,6 @@
-# Siamsil Restaurant architecture
+# Foody architecture
 
-Siamsil Restaurant (formerly STEOS and, before that, SROS) is a multi-tenant platform that today runs restaurant ordering. Customers order for pickup from a restaurant's storefront or from their seat by scanning a table's QR code, paying by card or at the table. Staff run the kitchen, the table board and a till, and owners manage the menu, photos, hours, promotions, pricing and reports. Everything runs in a single Next.js application. TypeScript modules provide shared pricing, scheduling, order and payment logic. PostgreSQL is the system of record for orders, payment history and photos, and Stripe Connect processes card payments on each restaurant's connected account.
+Foody (formerly STEOS and, before that, SROS) is a multi-tenant platform that today runs restaurant ordering. Customers order for pickup from a restaurant's storefront or from their seat by scanning a table's QR code, paying by card or at the table. Staff run the kitchen, the table board and a till, and owners manage the menu, photos, hours, promotions, pricing and reports. Everything runs in a single Next.js application. TypeScript modules provide shared pricing, scheduling, order and payment logic. PostgreSQL is the system of record for orders, payment history and photos, and Stripe Connect processes card payments on each restaurant's connected account.
 
 This guide describes the application with every integration step in place: the audited payment and sign-in work, photos and the menu editor, tables and dine-in, the till and promotions, the dashboard, and the design system. [`docs/PHASE_4_INTEGRATION.md`](PHASE_4_INTEGRATION.md) records how and in what order those arrived.
 
