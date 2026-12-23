@@ -1,13 +1,13 @@
 # Domains
 
-Where Siamsil Restaurant lives on the internet today, how to keep it movable, and what changes when Siamsil Technologies acquires `siamsil.com`. Domain choices, DNS and the hosting panel are the founder's. This page records what the code needs and what to check.
+Where Foody lives on the internet today, how to keep it movable, and what changes when Siamsil Technologies acquires `siamsil.com`. Domain choices, DNS and the hosting panel are the founder's. This page records what the code needs and what to check.
 
 ## Decisions
 
 | Question | Decision | Status |
 | --- | --- | --- |
 | Run on `siamsil.org` now, and move to `siamsil.com` later? | Yes. Nothing about launch waits for `.com`. | Recommended, founder to confirm |
-| Production address of Siamsil Restaurant | One address, chosen **once, before any QR code is printed**, because a printed code carries its address for years. **First check whether `siamsil.com` can be bought at a reasonable price.** If it can, use it from day one for the commercial product and keep `.org` for staging and the mission site. If the product stays on `.org`, use a neutral name such as `app.siamsil.org`, not `eat.siamsil.org`: the product name is not settled. | **Founder to choose** |
+| Production address of Foody | One address, chosen **once, before any QR code is printed**, because a printed code carries its address for years. **First check whether `siamsil.com` can be bought at a reasonable price.** If it can, use it from day one for the commercial product and keep `.org` for staging and the mission site. If the product stays on `.org`, use a neutral name such as `app.siamsil.org`, not `eat.siamsil.org`: the product name is not settled. | **Founder to choose** |
 | Staging address | `steos-staging.siamsil.org` (exists) | In use |
 | Product subdomain per industry (`restaurant.siamsil.org`, `retail.siamsil.org` ...) | Not now. Siamsil is one multi-tenant platform with configurable modules, not an app per industry (see [PRODUCT_VISION.md](PRODUCT_VISION.md)). Use the product name for the product. | Recommended |
 | Separate `id`, `api`, `console`, `docs`, `help`, `status` services | Not now. Sign-in and the API live inside this app. Add a subdomain when a separate system really exists. `status` and `docs` are the likely first. | Recommended |
@@ -21,10 +21,10 @@ The founder's proposal for the Siamsil ecosystem, with the status of each addres
 | Division | Proposed address | Status | Notes |
 | --- | --- | --- | --- |
 | Siamsil Technologies (corporate) | `siamsil.org` | Primary now | Becomes the literature and mission site once `siamsil.com` exists; plan the redirects for that day |
-| Siamsil Restaurant (this app) | See "Production address" above | **Decision open** | Staging is `steos-staging.siamsil.org` |
+| Foody (this app) | See "Production address" above | **Decision open** | Staging is `steos-staging.siamsil.org` |
 | Siamsil Literature | `literature.siamsil.org` | **Decided** (founder) | A subdomain, like the other divisions. Unlike a path on the main site, it has its own certificate, deployment and cookies. It needs a DNS record and a certificate when there is a site to serve; until then it is reserved, not deployed. If anything is ever published at `siamsil.org/literature`, redirect it permanently to the new address |
 | Siamsil Intelligence | `ai.siamsil.org` | Reserved, not deployed | |
-| Siamsil Eat | `eat.siamsil.org` | **Not recommended yet** | The name is not settled (`lib/branding.ts` and [PRODUCT_NAMES.md](PRODUCT_NAMES.md) say Siamsil Restaurant). A QR code printed with `eat.` carries that word for years |
+| Siamsil Eat | `eat.siamsil.org` | **Not recommended yet** | "Siamsil Eat" is not an approved name (`lib/branding.ts` and [PRODUCT_NAMES.md](PRODUCT_NAMES.md) name the product Foody). A QR code printed with `eat.` carries that word for years |
 | Siamsil Pay | `pay.siamsil.org` | **Hold back** | Payments are powered by Stripe and Siamsil does not hold money. A "pay" address suggests it does, and there is no product behind it |
 | Siamsil Web Services | `cloud.siamsil.org` | Reserved, not deployed | |
 | Siamsil ID | `id.siamsil.org` | Reserved, not deployed | Sign-in lives inside this app. See the cookie rule below before building a shared sign-in |

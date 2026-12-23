@@ -27,7 +27,7 @@ The export's own `CLAUDE.md`, `AGENTS.md`, `.figma/` and `.tmp/` files belong to
 | Email field, and "we'll share updates" | We collect name and phone today. Email needs backend work and consent | Add only with the order-ready notification feature (backlog 3) |
 | Prefilled "Alex Morgan" details | Demo data | Our saved-details behavior, which fills only what the guest typed before |
 | Zogam's address "6930 S Lewis Ave, Tulsa" and "From the Chin Hills to Tulsa" | Unverified. The owner must confirm | Owner-entered data (see section 4) |
-| Footer "Designed and powered by Siamsil Eat" | "Siamsil Eat" is not an approved identity. The approved names are in `lib/branding.ts` and [PRODUCT_NAMES.md](PRODUCT_NAMES.md) (Siamsil Restaurant). "Powered by" is off by default on restaurant storefronts and is the founder's choice | Show no product name on diner pages; follow `branding.poweredBy.enabled` |
+| Footer "Designed and powered by Siamsil Eat" | "Siamsil Eat" is not an approved identity. The approved names are in `lib/branding.ts` and [PRODUCT_NAMES.md](PRODUCT_NAMES.md) (Foody). "Powered by" is off by default on restaurant storefronts and is the founder's choice | Show no product name on diner pages; follow `branding.poweredBy.enabled` |
 | "All systems operational" (kitchen footer) | Overclaims. It was already removed from the kitchen restyle (#62) for this reason | "Connected" |
 | The "Template preview" dropdown and "Simulate new order" button | Design tools | An owner setting, if at all. Never visible to diners |
 | Google Fonts loaded from Google's servers | Slower, and sends every visitor's address to a third party | Self-host the fonts, or use system fonts |
@@ -95,7 +95,7 @@ One small pull request each, with screenshots at phone, tablet and desktop sizes
 
 - The Stripe scenarios in [STRIPE_SANDBOX.md](STRIPE_SANDBOX.md) are confirmed in [LAUNCH_EVIDENCE.md](LAUNCH_EVIDENCE.md).
 - Zogam Cafe has taken its first live order, or the founder has decided to do this earlier and accepted the risk.
-- Names follow `lib/branding.ts` and [PRODUCT_NAMES.md](PRODUCT_NAMES.md): the approved product identity is **Siamsil Restaurant**, and the founder is keeping the Siamsil name for now. Templates show no product name. "Siamsil Eat" and "Stire" are not approved identities and must not appear.
+- Names follow `lib/branding.ts` and [PRODUCT_NAMES.md](PRODUCT_NAMES.md): the approved product identity is **Foody**, and the founder is keeping the Siamsil name for now. Templates show no product name. "Siamsil Eat" and "Stire" are not approved identities and must not appear.
 - Contrast, no-photo and three-size checks are part of each pull request.
 
 ## 7. Checks that apply to every step

@@ -1,6 +1,6 @@
 # 90-day execution plan
 
-**Primary objective: launch Siamsil Restaurant commercially and win its first paying customers.**
+**Primary objective: launch Foody commercially and win its first paying customers.**
 
 Written 2026-11-28 from the founder's approved direction. This page separates the long-term corporate vision from what is being built and sold now. It records decisions; it does not change pricing, production configuration or any code. Anything not yet verified is left blank on purpose.
 
@@ -8,7 +8,7 @@ Written 2026-11-28 from the founder's approved direction. This page separates th
 
 | | Long-term vision | Immediate execution |
 | --- | --- | --- |
-| What | The whole Siamsil Technologies portfolio: restaurant, retail, church, safety, learning, language, literature, intelligence, research and more | Siamsil Restaurant, with POS, KDS and Ordering as modules of it, plus a limited Web service |
+| What | The whole Siamsil Technologies portfolio: restaurant, retail, church, safety, learning, language, literature, intelligence, research and more | Foody, with POS, KDS and Ordering as modules of it, plus a limited Web service |
 | Status | Kept as strategy. Not a commitment to build | Active development and launch |
 | Where it lives | The founder's corporate plan; [PRODUCT_VISION.md](PRODUCT_VISION.md) for platform modules | This page, [LAUNCH_CHECKLIST.md](LAUNCH_CHECKLIST.md), [LAUNCH_EVIDENCE.md](LAUNCH_EVIDENCE.md) |
 
@@ -20,10 +20,10 @@ Names and what each means: [PRODUCT_NAMES.md](PRODUCT_NAMES.md).
 
 | Rank | Product | Decision |
 | ---: | --- | --- |
-| 1 | Siamsil Restaurant | Active development and launch |
-| 2 | Siamsil POS | Module of Restaurant |
-| 3 | Siamsil KDS (kitchen) | Module of Restaurant |
-| 4 | Siamsil Ordering | Module of Restaurant |
+| 1 | Foody | Active development and launch |
+| 2 | Foody POS | Module of Restaurant |
+| 3 | Foody KDS (kitchen) | Module of Restaurant |
+| 4 | Foody Ordering | Module of Restaurant |
 | 5 | Siamsil Web | Limited revenue-generating service. Cash, not the main bet |
 | 6 | Siamsil Language | Existing long-term research track |
 | 7 | Siamsil Literature | Existing cultural mission |

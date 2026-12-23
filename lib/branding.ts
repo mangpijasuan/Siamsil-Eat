@@ -9,13 +9,13 @@
 // import this file) to the platform's own screens only, and `tests/branding.test.ts` checks the two stay in step.
 
 export const branding = {
-  name: "Siamsil Restaurant",
-  fullName: "Siamsil Restaurant",
+  name: "Foody",
+  fullName: "Foody",
   shortName: "Siamsil",
   modules: {
-    pos: "Siamsil POS",
-    kitchen: "Siamsil KDS",
-    ordering: "Siamsil Ordering",
+    pos: "Foody POS",
+    kitchen: "Foody KDS",
+    ordering: "Foody Ordering",
     payments: "Payments powered by Stripe",
   },
   company: "Siamsil Technologies",

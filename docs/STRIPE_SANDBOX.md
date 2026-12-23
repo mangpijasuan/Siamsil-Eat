@@ -1,10 +1,10 @@
 # Stripe sandbox guide
 
-How to run Siamsil Restaurant against a real Stripe **test** account for the first time, and how to prove each payment scenario works. This is section 6 of [LAUNCH_CHECKLIST.md](LAUNCH_CHECKLIST.md) written as steps. Everything so far was tested with the built-in fake provider, which proves Siamsil's own logic but not Stripe's behavior.
+How to run Foody against a real Stripe **test** account for the first time, and how to prove each payment scenario works. This is section 6 of [LAUNCH_CHECKLIST.md](LAUNCH_CHECKLIST.md) written as steps. Everything so far was tested with the built-in fake provider, which proves Siamsil's own logic but not Stripe's behavior.
 
 **Test mode only.** Use keys that start with `sk_test_` and `pk_test_`. Never put a live key in staging, in the repository, in chat or in a pull request. Moving to live keys needs the founder's approval and is not part of this guide.
 
-## How Siamsil Restaurant uses Stripe
+## How Foody uses Stripe
 
 - **Direct charges on the restaurant's own connected account.** The payment lives on the restaurant's Stripe account and Siamsil takes an application fee. The restaurant's account pays Stripe's card fees.
 - **Authorize first, capture on accept.** The card is authorized (a hold) when the customer pays. The kitchen has five minutes to accept; accepting captures the money. Declining or letting the five minutes pass releases the hold.
@@ -150,6 +150,10 @@ For each one, write down what you did, what you saw in Siamsil and what you saw 
 ### I. Reports match Stripe
 
 At the end of the session, compare `/reports` for the test period with the Stripe Dashboard: sales, refunds and fees must agree. Stripe has the exact card fees; Siamsil shows an estimate (2.9% + 30 cents), so card fees will differ slightly and that is expected. Sales and refunds must match exactly.
+
+### J. Missed authorization webhook
+
+An authorized card whose webhook never arrives must not stay invisible. Follow part A and part B of [PAYMENT_RECOVERY.md](PAYMENT_RECOVERY.md#testing-it-in-the-stripe-sandbox-test-keys-only): with the webhook disabled, a recent order reaches the kitchen within a few minutes, and an old one has its hold released and shows as Cancelled. Resent events afterwards change nothing.
 
 ### Also try (not in the checklist's list, but cheap now)
 
