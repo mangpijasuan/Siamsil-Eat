@@ -90,11 +90,11 @@ Migrations must run before the new app takes traffic ([DEPLOYMENT.md](DEPLOYMENT
 
 ## Stripe sandbox scenario tracker (docs/STRIPE_SANDBOX.md, A to I)
 
-Status as of 2026-12-01. **Scenarios C and D have observed staging evidence above; the exact deployed source commit and payment IDs remain unrecorded, so certification remains open.** A scenario is confirmed only when what happened in Stripe and what the app showed agree and are recorded here with dates and payment ids. The "automated tests" column is our own logic tested with the built-in fake provider and simulated events. It shows the code handles the case, but **it is not evidence of Stripe's behavior** and never counts as a pass.
+Status as of 2026-12-01 (nothing newer has been recorded; reconciled 2026-12-22). **0 of the nine scenarios A to I are confirmed: six are partial (A to F) and three are not run (G, H, I).** Scenario J (a missed authorization webhook, added with the recovery work in PR #70) is not run. Every partial has observed staging evidence above, but the deployed source commit and several payment IDs are unrecorded, so payment certification stays open. A scenario is confirmed only when what happened in Stripe and what the app showed agree and are recorded here with dates and payment ids. The "automated tests" column is our own logic tested with the built-in fake provider and simulated events. It shows the code handles the case, but **it is not evidence of Stripe's behavior** and never counts as a pass.
 
 | | Scenario | Real Stripe evidence | Automated tests (fake provider) | Status |
 | --- | --- | --- | --- | --- |
-| A | Successful order, capture, platform fee | Order #9 ($15.99): payment succeeded and later refunded. The authorization step, the capture on accept and the fee stored on the order versus the fee in Stripe are **not recorded** | `orders.test.ts`: saves server prices and a fee snapshot, authorizes, captures on accept; `fees.test.ts` | **Partial** |
+| A | Successful order, capture, platform fee | Order #14 ($12.59 with a $1.64 tip): in the Kitchen, accepted and completed; Stripe showed authorized, then captured and *Succeeded*; Reports showed $12.59 for Dec 1. Not observed: the *Uncaptured* state before acceptance, and the application fee in Stripe compared with the fee stored on the order. Order #9 ($15.99) also succeeded, then was refunded | `orders.test.ts`: saves server prices and a fee snapshot, authorizes, captures on accept; `fees.test.ts` | **Partial** |
 | B | Declined card, then retry | Order #22: decline, same-checkout retry and one visible succeeded payment observed; payment ID and capture timeline recorded above; exact source commit unrecorded | `orders.test.ts`: a failed card marks the order failed; retryable failure; a retried request does not charge twice | **Partial** |
 | C | Decline by the kitchen releases the hold | Order #20: customer message and Stripe cancellation without capture observed | `orders.test.ts`: declining releases the hold and never captures; `promo-lifecycle.test.ts`: code given back | **Partial** |
 | D | Order expiry after five minutes (worker running) | Order #15: unanswered order timed out; guest message and Stripe cancellation without capture observed | `orders.test.ts`: releases unanswered orders, refuses a late accept, protects the expiry endpoint | **Partial** |
@@ -103,8 +103,30 @@ Status as of 2026-12-01. **Scenarios C and D have observed staging evidence abov
 | G | Failed refund shows "needs attention" and alerts | None | `orders.test.ts`: keeps the order if the refund fails | Not run |
 | H | Promo code on a card order | None | `promo-lifecycle.test.ts` (given back on decline, failure and expiry; kept on accept) | Not run |
 | I | Reports match Stripe (sales, refunds, fees) | None | `pricing-reports.test.ts`: gross captures and refunds, refund attributed to its own period | Not run |
+| J | Missed authorization webhook (the card is held, the webhook never arrives) | None. Order #26 ($13.14) was the real case that led to the fix: authorized with the staging webhook disabled, it never reached the Kitchen or Orders, and the hold was canceled by hand in Stripe. The fix was merged in PR #70 (Dec 18); **it has not been run on staging** | `payment-recovery.test.ts`: 16 tests covering recovery, stale release, duplicates, late webhooks and races; see [PAYMENT_RECOVERY.md](PAYMENT_RECOVERY.md) | Not run |
 
-Next: record the deployed source commit; verify order #21 application-fee treatment and repeat cancellation (F), then remaining scenarios. Record deployed source commit and payment IDs. The payment-certification gate in [LAUNCH_CHECKLIST.md](LAUNCH_CHECKLIST.md) section 6 stays open until all nine are confirmed, plus dispute notifications and a reconciliation control.
+### What would move each scenario to confirmed
+
+| | Still missing |
+| --- | --- |
+| A | The *Uncaptured* state before acceptance; the application fee in Stripe compared with the fee stored on the order; payment ID and deployed commit |
+| B | The deployed source commit (the payment ID is recorded) |
+| C | Payment ID and deployed commit |
+| D | Payment ID and deployed commit |
+| E | A delayed delivery (disable the endpoint, order, re-enable, let Stripe retry). Scenario J covers part of this |
+| F | The application fee on order #21 and whether it was refunded; repeating the cancel never creates a second refund; payment ID and deployed commit |
+| G | Not run: a failed refund shows "needs attention" and alerts (see the note about causing one in [STRIPE_SANDBOX.md](STRIPE_SANDBOX.md)) |
+| H | Not run: a card order with a promo code, and a declined order returning the code's use |
+| I | Not run: `/reports` for a period compared with the Stripe Dashboard; sales and refunds must match exactly, card fees are an estimate |
+| J | Not run: run migration 0019 first, deploy, then parts A and B of [PAYMENT_RECOVERY.md](PAYMENT_RECOVERY.md#testing-it-in-the-stripe-sandbox-test-keys-only) |
+
+### Before recording anything new
+
+- **Identify what staging is running.** The image recorded above (`b7e5083`, Dec 1) is an ancestor of the payment-recovery merge (PR #70, Dec 18) and of everything since, including the rename to Foody. Unless staging has been redeployed, none of that is running there. Record the tag or commit and who checked, each time.
+- **Migrations before code.** A release that adds a migration (0019 for recovery) must run `npm run db:migrate` before the new code takes traffic. The Dec 1 incident was this step being missed.
+- **Payment IDs.** Record the `pi_…` ID for each scenario's order.
+
+Also still open outside A to J: dispute notifications and a reconciliation control (checklist section 6), a real backup restore, the real sign-in email check, and Zogam's confirmed prices, tax rate and hours. The payment-certification gate in [LAUNCH_CHECKLIST.md](LAUNCH_CHECKLIST.md) section 6 stays open until all of A to J are confirmed and those are done.
 
 ## Not done, and who owns it
 
