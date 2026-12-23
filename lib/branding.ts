@@ -27,8 +27,8 @@ export const branding = {
     dark: "/brand/siamsil-mark-reversed.svg",
   },
   colors: {
-    primary: "#183153",
-    secondary: "#D4AF37",
+    primary: "#132A54",
+    secondary: "#D5A023",
     white: "#FFFFFF",
   },
   poweredBy: {

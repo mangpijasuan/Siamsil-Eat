@@ -8,7 +8,7 @@ for (const scheme of ["light", "dark"] as const) {
 
     test("the platform's own screens use navy (gold in dark mode); restaurants keep their own colors", async ({ page }) => {
       await page.goto("/login");
-      expect(await brand(page, ".ds")).toBe(scheme === "light" ? "#183153" : "#d4af37");
+      expect(await brand(page, ".ds")).toBe(scheme === "light" ? "#132a54" : "#d5a023");
       await page.goto("/r/e2e-kitchen");
       await expect(page.locator(".item-card").first()).toBeVisible();
       expect(await brand(page, ".ds"), "an ordinary restaurant keeps the default accent").toBe(scheme === "light" ? "#c2410c" : "#f07a45");
