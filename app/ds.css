@@ -407,8 +407,8 @@
   --series: #183153;
   --accent: #d4af37;
   --logo-ink: #d4af37;
-  --mark-a: #183153;
-  --mark-b: #c8921f;
+  --mark-a: #132a54;
+  --mark-b: #d5a023;
 }
 /* Dark mode for Siamsil's own screens: midnight navy surfaces with the gold accent. Applied when the device is dark, or when the
    person chose Dark in Appearance; a chosen Light wins over a dark device. */
