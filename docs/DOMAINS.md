@@ -22,7 +22,7 @@ The founder's proposal for the Siamsil ecosystem, with the status of each addres
 | --- | --- | --- | --- |
 | Siamsil Technologies (corporate) | `siamsil.org` | Primary now | Becomes the literature and mission site once `siamsil.com` exists; plan the redirects for that day |
 | Siamsil Restaurant (this app) | See "Production address" above | **Decision open** | Staging is `steos-staging.siamsil.org` |
-| Siamsil Literature | `siamsil.org/literature` | Proposed | The others are subdomains. A path shares cookies and security with the main site, so `literature.siamsil.org` is more consistent. Fine for static content either way |
+| Siamsil Literature | `literature.siamsil.org` | **Decided** (founder) | A subdomain, like the other divisions. Unlike a path on the main site, it has its own certificate, deployment and cookies. It needs a DNS record and a certificate when there is a site to serve; until then it is reserved, not deployed. If anything is ever published at `siamsil.org/literature`, redirect it permanently to the new address |
 | Siamsil Intelligence | `ai.siamsil.org` | Reserved, not deployed | |
 | Siamsil Eat | `eat.siamsil.org` | **Not recommended yet** | The name is not settled (`lib/branding.ts` and [PRODUCT_NAMES.md](PRODUCT_NAMES.md) say Siamsil Restaurant). A QR code printed with `eat.` carries that word for years |
 | Siamsil Pay | `pay.siamsil.org` | **Hold back** | Payments are powered by Stripe and Siamsil does not hold money. A "pay" address suggests it does, and there is no product behind it |
