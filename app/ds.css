@@ -399,14 +399,14 @@
    not, so each restaurant keeps its own look; a restaurant's branding data overrides the same tokens on its own storefront (see .rb-store below).
    Dark mode swaps the roles: navy on dark is unreadable, so gold becomes the main accent there. */
 .ds[data-brand="platform"] {
-  --brand: #183153;
-  --brand-hover: #112641;
+  --brand: #132a54;
+  --brand-hover: #0d1f40;
   --brand-ink: #ffffff;
-  --brand-soft: #e9eef6;
-  --brand-soft-ink: #183153;
-  --series: #183153;
-  --accent: #d4af37;
-  --logo-ink: #d4af37;
+  --brand-soft: #e8edf7;
+  --brand-soft-ink: #132a54;
+  --series: #132a54;
+  --accent: #d5a023;
+  --logo-ink: #d5a023;
   --mark-a: #132a54;
   --mark-b: #d5a023;
 }
@@ -423,15 +423,15 @@
     --text: #f3f6fb;
     --text-2: #bcc7da;
     --text-3: #8e9db6;
-    --brand: #d4af37;
-    --brand-hover: #e2c45f;
+    --brand: #d5a023;
+    --brand-hover: #e2b64a;
     --brand-ink: #17120a;
     --brand-soft: #1a2542;
     --brand-soft-ink: #f1dc94;
-    --series: #d4af37;
+    --series: #d5a023;
     --logo-ink: #17120a;
     --mark-a: #ffffff;
-    --mark-b: #e0ae3c;
+    --mark-b: #d5a023;
   }
 }
 .ds[data-brand="platform"][data-theme="dark"],
@@ -445,15 +445,15 @@
   --text: #f3f6fb;
   --text-2: #bcc7da;
   --text-3: #8e9db6;
-  --brand: #d4af37;
-  --brand-hover: #e2c45f;
+  --brand: #d5a023;
+  --brand-hover: #e2b64a;
   --brand-ink: #17120a;
   --brand-soft: #1a2542;
   --brand-soft-ink: #f1dc94;
-  --series: #d4af37;
+  --series: #d5a023;
   --logo-ink: #17120a;
   --mark-a: #ffffff;
-  --mark-b: #e0ae3c;
+  --mark-b: #d5a023;
 }
 .ds[data-brand="platform"] .logo { color: var(--logo-ink); }
 .ds .brand-mark { flex: none; display: block; }

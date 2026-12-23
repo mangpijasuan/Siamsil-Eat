@@ -53,7 +53,7 @@ describe("the platform's dark theme (midnight navy and gold)", () => {
     expect(media).toEqual(dark);
     expect(css).toContain(':root[data-appearance="dark"] .ds[data-brand="platform"]:not([data-theme="light"])');
     expect(dark.bg).toBe("#0a111f");
-    expect(dark.brand).toBe("#d4af37");
+    expect(dark.brand).toBe("#d5a023");
   });
 
   it("keeps every text color readable on the surfaces it sits on (WCAG AA, 4.5:1)", () => {

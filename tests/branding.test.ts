@@ -25,7 +25,7 @@ describe("the platform's identity", () => {
     expect(branding.tagline).toBe("One Platform. Every Business.");
     expect(branding.domain).toBeNull();
     expect(branding.logo).toEqual({ light: "/brand/siamsil-mark.svg", dark: "/brand/siamsil-mark-reversed.svg" });
-    expect(branding.colors).toEqual({ primary: "#183153", secondary: "#D4AF37", white: "#FFFFFF" });
+    expect(branding.colors).toEqual({ primary: "#132A54", secondary: "#D5A023", white: "#FFFFFF" });
     expect(branding.poweredBy).toEqual({ enabled: false, text: "Powered by Siamsil" });
   });
 

@@ -97,3 +97,7 @@ The founder renamed the product from STEOS to **Siamsil** and adopted the Siamsi
 - **The logo file.** The mark in the app is a redraw of the supplied picture, not a designer's final file. The supplied image has issues (soft edges, hard-to-read lettering, no dark version, and the "Kitchen Display System" subtitle that does not belong on the platform's main logo). Get a vector set before printing anything. The wordmark is typeset text, not the supplied lettering.
 - **Trademark and ownership** of the name and the mark. Check before you spend on printing.
 - **Where the old name still shows:** the staging address, the GitHub repository name, any Stripe statement descriptor or Connect branding, the Resend sender display name, and anything printed or sent already. None of these is set by this repository.
+
+## Colors matched to the S mark (December 2026)
+
+The platform's navy and gold now match the Siamsil S mark: navy `#132A54` (was `#183153`) and gold `#D5A023` (was `#D4AF37`), in `lib/branding.ts` and the platform block of `app/ds.css`. The light and dark themes use the same gold. Restaurant storefronts are not affected. If the designer's final logo file uses other values, change them in the same two places.
