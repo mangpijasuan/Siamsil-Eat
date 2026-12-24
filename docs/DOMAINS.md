@@ -11,7 +11,7 @@ Where Foody lives on the internet today, how to keep it movable, and what change
 | Staging address | `steos-staging.siamsil.org` (exists) | In use |
 | Product subdomain per industry (`restaurant.siamsil.org`, `retail.siamsil.org` ...) | Not now. Siamsil is one multi-tenant platform with configurable modules, not an app per industry (see [PRODUCT_VISION.md](PRODUCT_VISION.md)). Use the product name for the product. | Recommended |
 | Separate `id`, `api`, `console`, `docs`, `help`, `status` services | Not now. Sign-in and the API live inside this app. Add a subdomain when a separate system really exists. `status` and `docs` are the likely first. | Recommended |
-| Keep both `siamsil.org` and `siamsil.com` long term | Yes. `.com` for the commercial brand, `.org` for literature, education and cultural preservation, and `.tech` for developer services and infrastructure **only when those exist**. Today `siamsil.org` is also the corporate site; that content moves to `.com` later, with permanent redirects. | Founder's strategy |
+| Keep both `siamsil.org` and `siamsil.com` long term | Yes. `.com` for the commercial brand, `.org` for literature, education and cultural preservation, and `.tech` for developer services and infrastructure **only when those exist**. Today `siamsil.org` opens on the company landing page and also serves Literature; the company page moves to `.com` later, with permanent redirects. | Founder's strategy |
 | A restaurant's own domain (such as `order.zogamcafe.com`) | Not built. Customers of ChowNow and TapTapEat expect it. Treat as a later feature, see below. | Not built |
 
 ## Proposed address structure
@@ -20,9 +20,11 @@ The founder's proposal for the Siamsil ecosystem, with the status of each addres
 
 | Division | Proposed address | Status | Notes |
 | --- | --- | --- | --- |
-| Siamsil Technologies (corporate) | `siamsil.org` | Primary now | Becomes the literature and mission site once `siamsil.com` exists; plan the redirects for that day |
+| Siamsil Technologies (corporate) | `siamsil.org` | **In use** (founder) | The landing page: who Siamsil is and its products. It is served by the `siamsil-literature` repository. Once `siamsil.com` exists the company page can move there; plan the redirects for that day |
 | Foody (this app) | See "Production address" above | **Decision open** | Staging is `steos-staging.siamsil.org` |
-| Siamsil Literature | `literature.siamsil.org` | **Decided** (founder) | A subdomain, like the other divisions. Unlike a path on the main site, it has its own certificate, deployment and cookies. It needs a DNS record and a certificate when there is a site to serve; until then it is reserved, not deployed. If anything is ever published at `siamsil.org/literature`, redirect it permanently to the new address |
+| Siamsil Literature | `siamsil.org/literature` now, `literature.siamsil.org` later | **In use now; the move is decided** (founder), not scheduled | Only the home page is at `/literature`. The tools keep their addresses (`/zomidictionary`, `/bible`, `/library` and the rest). See "Moving Literature" below |
+| Literature's API | `api.siamsil.org` | In use | Belongs to Literature, not to this app. Do not reuse the name for Foody |
+| Church Hub | `siamsil.org/church-manager` | In use, preview with sample data | Records are kept in each visitor's browser, tied to this address |
 | Siamsil Intelligence | `ai.siamsil.org` | Reserved, not deployed | |
 | Siamsil Eat | `eat.siamsil.org` | **Not recommended yet** | "Siamsil Eat" is not an approved name (`lib/branding.ts` and [PRODUCT_NAMES.md](PRODUCT_NAMES.md) name the product Foody). A QR code printed with `eat.` carries that word for years |
 | Siamsil Pay | `pay.siamsil.org` | **Hold back** | Payments are powered by Stripe and Siamsil does not hold money. A "pay" address suggests it does, and there is no product behind it |
@@ -77,6 +79,16 @@ Do these in order. Moving takes weeks to settle, not a single deploy.
 8. Update the written places that name the address: the launch checklist evidence, the Stripe sandbox guide's examples, and any restaurant's printed material.
 
 Test the whole sequence on staging first, with a staging name on the new domain, before touching production.
+
+## Moving Literature to literature.siamsil.org
+
+Not scheduled. The work is in the `siamsil-literature` repository. Before moving:
+
+1. **Decide what happens to data saved in browsers.** Workspace words, history and progress, and Church Hub records, are stored in the visitor's browser for `siamsil.org`. A new address cannot read them, and a redirect does not carry them over. Give people a way to export and import, or move the data, first.
+2. Create the DNS record and certificate, and serve the site at the new address.
+3. Redirect every Literature path on `siamsil.org` permanently to the same path on the new address, and `/literature` to its home page. Leave `/` as the company page.
+4. Update the site address setting (`SIAMSIL_SITE_URL`), the sitemap and the search engine records. Add the new address to the API's allowed list (`SIAMSIL_CORS_ORIGINS`).
+5. Expect installed apps to need reinstalling, because an installed app belongs to its address.
 
 ## Not covered here
 
