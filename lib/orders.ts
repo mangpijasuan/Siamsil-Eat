@@ -12,9 +12,9 @@ import { log } from "./log";
 import { getProvider } from "./payments/provider";
 import { addFullRefund, addRefund, recordDispute, refundedSoFar } from "./refunds";
 import type { PaymentEvent, PaymentProvider, Refund } from "./payments/provider";
-import { asapPickup, orderingEnabled, pickupSlots, type Store } from "./storefront";
+import { ACCEPT_WINDOW_MINUTES, acceptDeadline, answeredAfterOpening, type OpeningHours } from "./acceptance";
+import { asapPickup, openingPeriods, orderingEnabled, pickupSlots, type Store } from "./storefront";
 
-export const ACCEPT_WINDOW_MINUTES = 5;
 /**
  * How long a card checkout may stay unpaid before it is released. Long enough for a slow card form and a bank's
  * 3D Secure check; short enough that an abandoned checkout does not hold a limited promo code for long.
@@ -321,6 +321,20 @@ export async function createCheckout(
   };
 }
 
+/** The opening hours an order is answered in. */
+async function openingHours(db: Tx, order: Pick<OrderRow, "locationId">): Promise<OpeningHours> {
+  const [restaurant] = await db.select({ timeZone: restaurants.timezone }).from(restaurants);
+  return { timeZone: restaurant.timeZone, periods: await openingPeriods(db, order.locationId) };
+}
+
+/** For an order that arrived while the restaurant was closed: when it opens and can answer. Null once it is open. */
+async function opensAtFor(order: OrderRow, now: Date, hours: () => Promise<OpeningHours>): Promise<string | null> {
+  // Inside the normal window there is nothing to look up, which is every order that arrives during service.
+  const waits = order.status === "awaiting_acceptance" && order.acceptDeadline !== null
+    && order.acceptDeadline.getTime() > now.getTime() + ACCEPT_WINDOW_MINUTES * 60_000;
+  return waits ? answeredAfterOpening(now, order.acceptDeadline, await hours())?.toISOString() ?? null : null;
+}
+
 /** What the customer's private status page may show. */
 export async function getOrderByToken(token: string) {
   const found = await pool.query("select * from public_order_by_token($1)", [sha256(token)]);
@@ -346,6 +360,7 @@ export async function getOrderByToken(token: string) {
       table: table ?? null,
       number: order.number,
       status: order.status,
+      opensAt: await opensAtFor(order, new Date(), () => openingHours(db, order)),
       // In-person refunds on pay-later orders are the restaurant's to hand back, so no card-refund message.
       refundStatus: order.paymentMode === "online" ? payment?.refundStatus ?? null : null,
       customerName: order.customerName,
@@ -524,7 +539,7 @@ export async function applyPaymentEvent(event: PaymentEvent, report?: { changed:
       if (report) report.changed = true;
       await db.update(payments).set({ status: "authorized", clientSecret: null }).where(eq(payments.id, payment.id));
       await db.update(orders).set({
-        status: "awaiting_acceptance", acceptDeadline: new Date(Date.now() + ACCEPT_WINDOW_MINUTES * 60_000),
+        status: "awaiting_acceptance", acceptDeadline: acceptDeadline(new Date(), order.pickupAt, await openingHours(db, order)),
         // A late webhook may follow a release attempt that set this; the acceptance countdown must not wait for it.
         expiryRetryAt: null,
       }).where(eq(orders.id, order.id));
@@ -1016,6 +1031,17 @@ export async function listActiveOrders(db: Tx, offset = 0, limit = 100) {
   const counts = { awaiting_acceptance: 0, accepted: 0, ready: 0 };
   for (const t of tally) counts[t.status as keyof typeof counts] = t.n;
   const items = page.length ? await db.select().from(orderItems).where(inArray(orderItems.orderId, page.map((o) => o.id))) : [];
+  const now = new Date();
+  // The kitchen asks every few seconds, so a night's worth of waiting orders shares one look at each location's hours.
+  const hoursAt = new Map<string | null, OpeningHours>();
+  const opensAt = new Map<string, string | null>();
+  for (const o of page) {
+    opensAt.set(o.id, await opensAtFor(o, now, async () => {
+      const hours = hoursAt.get(o.locationId) ?? await openingHours(db, o);
+      hoursAt.set(o.locationId, hours);
+      return hours;
+    }));
+  }
   return { hasMore: rows.length > limit, counts, orders: page.map((o) => ({
     id: o.id,
     number: o.number,
@@ -1025,6 +1051,7 @@ export async function listActiveOrders(db: Tx, offset = 0, limit = 100) {
     pickupAt: o.pickupAt.toISOString(),
     totalCents: o.totalCents,
     acceptDeadline: o.acceptDeadline?.toISOString() ?? null,
+    opensAt: opensAt.get(o.id) ?? null,
     prepMinutes: o.prepMinutes,
     createdAt: o.createdAt.toISOString(),
     tipCents: o.tipCents,

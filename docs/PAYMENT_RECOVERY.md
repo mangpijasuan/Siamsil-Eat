@@ -12,7 +12,7 @@ Every minute the worker (`POST /api/internal/expire-orders`) also asks the provi
 
 | The provider says | Order younger than 10 minutes | Order older than 10 minutes |
 | --- | --- | --- |
-| Card **held**, amount matches | Sent to the kitchen with a fresh five-minute acceptance window | **Hold released**; order becomes Cancelled |
+| Card **held**, amount matches | Sent to the kitchen with a fresh acceptance window (five minutes, or until 15 minutes after opening if the restaurant is closed) | **Hold released**; order becomes Cancelled |
 | Card held, amount **differs** from the order | Left alone, alert sent | Left alone, alert sent |
 | **Captured** somewhere else | Order and payment brought in line (accepted, captured) | Same |
 | **Canceled** somewhere else | Order cancelled, promo code use returned | Same |

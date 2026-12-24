@@ -92,9 +92,24 @@ sequenceDiagram
     App->>DB: Record capture and order acceptance
 ```
 
-The server prices the cart and validates pickup eligibility; prices are never taken from the browser. A checkout retry recovers the saved order when its request fingerprint matches, and a reused key with a different order is refused. Stripe webhook handling verifies the signature, then records the event and applies its state transition in one database transaction. Once authorization is recorded, the kitchen has five minutes to accept. Declining or expiring an order releases its hold. The refund flow tracks pending in-app refunds until Stripe confirms the outcome. Stripe is never called while a database transaction is open: a short transaction checks the order and records which Stripe step it is waiting on (capture, hold release, refund or abandoned-checkout release), the call is made with no lock or connection held, and a second short transaction records the result. While that step is in progress, other actions on the order are refused with "try again in a moment" and Stripe webhooks for it are answered 503 so Stripe retries them. A step left behind by a crash goes stale after two minutes and can be repeated; every Stripe call has a fixed idempotency key, so repeating it never charges, releases or refunds twice. Each app instance uses at most `DB_POOL_MAX` database connections (default 10), and PostgreSQL ends any query after 15 seconds and any transaction left idle for 30.
+The server prices the cart and validates pickup eligibility; prices are never taken from the browser. A checkout retry recovers the saved order when its request fingerprint matches, and a reused key with a different order is refused. Stripe webhook handling verifies the signature, then records the event and applies its state transition in one database transaction. Once authorization is recorded, the kitchen has five minutes to accept, or until 15 minutes after the next opening if the restaurant is closed (see "Ordering while closed" below). Declining or expiring an order releases its hold. The refund flow tracks pending in-app refunds until Stripe confirms the outcome. Stripe is never called while a database transaction is open: a short transaction checks the order and records which Stripe step it is waiting on (capture, hold release, refund or abandoned-checkout release), the call is made with no lock or connection held, and a second short transaction records the result. While that step is in progress, other actions on the order are refused with "try again in a moment" and Stripe webhooks for it are answered 503 so Stripe retries them. A step left behind by a crash goes stale after two minutes and can be repeated; every Stripe call has a fixed idempotency key, so repeating it never charges, releases or refunds twice. Each app instance uses at most `DB_POOL_MAX` database connections (default 10), and PostgreSQL ends any query after 15 seconds and any transaction left idle for 30.
 
 If the provider's "card authorized" webhook is lost, the order would wait in `pending_payment` with a card hold nobody knows about. Two minutes after checkout the worker starts asking the provider about such orders: a held card on an order up to 10 minutes old is sent to the kitchen, an older one has its hold released and the order is cancelled, and a payment captured or cancelled elsewhere is brought in line. Unpaid checkouts are still released by the abandoned-checkout sweep. See [PAYMENT_RECOVERY.md](PAYMENT_RECOVERY.md). Migration `0024`.
+
+### Ordering while closed
+
+The storefront sells later pickup times while the restaurant is closed, so the time to accept follows its opening hours (`lib/acceptance.ts`, set when the card is authorized or recovered):
+
+| When the card is held | The kitchen has until |
+| --- | --- |
+| Open | 5 minutes later |
+| Closed, or closing within those 5 minutes | 15 minutes after the next opening |
+| Closed, but the pickup was due before the next opening (the card cleared late) | 5 minutes later, so tonight's order is not held until tomorrow |
+
+- The guest is told before paying, and on the order page, when the restaurant will confirm. The kitchen ticket shows **Respond by** and the time, and does not beep until the restaurant opens. Staff can accept early.
+- Card networks drop a hold after about 7 days. If the next opening is more than 6 days away, no pickup times are offered.
+- The time is fixed when the card is held. Changing the opening hours afterwards does not move it for orders already waiting.
+- Closing for a single date (a holiday) is not supported yet, so an order can still wait for a day the restaurant will not open. Until it is, pause online ordering before a closure.
 
 ### Dine-in and paying at the table
 

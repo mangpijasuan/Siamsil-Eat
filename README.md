@@ -107,7 +107,7 @@ In development the sign-in link is printed in the server console instead of bein
 | POST staff/pricing/request | owner | Ask for a plan (up to 10 a day); nothing changes until the founder approves it |
 | DELETE staff/pricing/request `{id}` | owner | Withdraw that request, only while it is still pending |
 | GET staff/reports/summary?days= | owner | Sales, tax, tips, fees, refunds, top items, by day |
-| POST internal/expire-orders | `CRON_SECRET` | Release orders unanswered after 5 minutes and card checkouts unpaid after 30. Call every minute |
+| POST internal/expire-orders | `CRON_SECRET` | Release orders not answered in time (5 minutes, or 15 minutes after the next opening) and card checkouts unpaid after 30. Call every minute |
 
 ## Decisions made in Sprint 1
 
@@ -138,7 +138,7 @@ In development the sign-in link is printed in the server console instead of bein
 
 - Stripe Connect direct charges: the payment lives on the restaurant's own account and Siamsil takes an application fee. Cards are authorized first and captured when the kitchen accepts.
 - Fee base is the food subtotal. With direct charges the restaurant's own account pays Stripe, so the "all-in" model takes the target percentage minus estimated processing (never below zero). The exact calculation is saved on every order.
-- The kitchen has 5 minutes to accept. After that the hold is released automatically.
+- The kitchen has 5 minutes to accept while the restaurant is open. An order placed while it is closed waits until 15 minutes after the next opening. After that the hold is released automatically.
 - Tips are optional, untaxed, and not part of the fee base.
 - Guest checkout needs only a name and phone. The customer's order link is derived from the saved order's server-generated ID. Only its hash is stored. An identical checkout retry returns the same link.
 - Webhook events are recorded in the same transaction that applies them, so repeats are ignored and failures can be retried.
