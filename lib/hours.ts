@@ -63,6 +63,23 @@ export function isOpenNow(now: Date, timeZone: string, periods: HoursPeriod[]): 
   return periods.some((x) => x.weekday === p.weekday && minutes >= toMinutes(x.opens) && minutes < toMinutes(x.closes));
 }
 
+/** The next time a period opens after now, looking a full week ahead. Null if the restaurant has no opening hours. */
+export function nextOpening(now: Date, timeZone: string, periods: HoursPeriod[]): Date | null {
+  const today = zonedParts(now, timeZone);
+  for (let offset = 0; offset <= 7; offset++) {
+    const day = new Date(Date.UTC(today.year, today.month - 1, today.day + offset));
+    const openings = periods
+      .filter((p) => p.weekday === day.getUTCDay())
+      .map((p) => {
+        const minutes = toMinutes(p.opens);
+        return zonedTimeToUtc(day.getUTCFullYear(), day.getUTCMonth() + 1, day.getUTCDate(), Math.floor(minutes / 60), minutes % 60, timeZone).getTime();
+      })
+      .filter((at) => at > now.getTime());
+    if (openings.length) return new Date(Math.min(...openings));
+  }
+  return null;
+}
+
 export type SlotOptions = {
   now: Date;
   timeZone: string;

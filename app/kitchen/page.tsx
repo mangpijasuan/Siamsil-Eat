@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "../icons";
 import { Alert, Button, StaffTopbar, useMe } from "../ui";
+import { ACCEPT_WINDOW_MINUTES, OPENING_GRACE_MINUTES } from "@/lib/acceptance";
 import { branding, pageTitle } from "@/lib/branding";
 import { clockTime, money } from "@/lib/format";
 
@@ -17,6 +18,8 @@ type Order = {
   totalCents: number;
   tipCents: number;
   acceptDeadline: string | null;
+  /** Set while the restaurant is closed and this order waits for it to open. */
+  opensAt: string | null;
   prepMinutes: number | null;
   createdAt: string;
   orderType: "pickup" | "dine_in" | "counter";
@@ -33,7 +36,7 @@ type Action = "accept" | "decline" | "ready" | "complete" | "cancel";
 const POLL_MS = 4000;
 const PAGE_SIZE = 100; // the server's page of active orders
 const REPEAT_BEEP_MS = 8000;
-const ACCEPT_WINDOW_S = 5 * 60; // keep in step with ACCEPT_WINDOW_MINUTES on the server
+const ACCEPT_WINDOW_S = ACCEPT_WINDOW_MINUTES * 60;
 const PREP_CHOICES = [10, 15, 20, 30, 45, 60];
 
 export default function Kitchen() {
@@ -113,10 +116,14 @@ export default function Kitchen() {
   const ready = orders.filter((o) => o.status === "ready").sort((a, b) => Number(!!b.arrivedAt) - Number(!!a.arrivedAt) || a.number - b.number);
   const arrivals = orders.filter((o) => o.arrivedAt && (o.status === "accepted" || o.status === "ready"));
 
+  // An order placed while the restaurant is closed waits quietly until it opens, then rings like any other.
+  const waitsForOpening = (o: Order) => !!o.opensAt && new Date(o.opensAt).getTime() > now;
+  const ringing = waiting.filter((o) => !waitsForOpening(o)).length;
+
   // Sound: a double beep right away for a new order, repeated until every waiting order is answered.
   useEffect(() => {
     document.title = waiting.length ? `(${waiting.length}) New order · Kitchen` : pageTitle("Kitchen");
-    if (!soundOn || !audio.current || waiting.length === 0) return;
+    if (!soundOn || !audio.current || ringing === 0) return;
     if (Date.now() - lastBeep.current < REPEAT_BEEP_MS) return;
     lastBeep.current = Date.now();
     const ctx = audio.current;
@@ -129,7 +136,7 @@ export default function Kitchen() {
       osc.start(ctx.currentTime + delay);
       osc.stop(ctx.currentTime + delay + 0.18);
     });
-  }, [waiting.length, soundOn, now]);
+  }, [waiting.length, ringing, soundOn, now]);
 
   // A guest arriving gets one soft two-note chime (not the repeating new-order beep), when sound is on.
   const seenArrivals = useRef<Set<string> | null>(null);
@@ -276,15 +283,25 @@ export default function Kitchen() {
             const choice = prep[o.id] ?? 15;
             return (
               <Ticket key={o.id} order={o} variant="new" timezone={timezone}>
-                <div className={`timer ${urgent ? "urgent" : ""}`}>
-                  <div className="timer-label">
-                    <span>{left === null ? (urgent ? "Guest is waiting" : "Waiting") : urgent ? "Respond now" : "Respond within"}</span>
-                    <span>{clock(left ?? waited)}</span>
+                {left !== null && left > OPENING_GRACE_MINUTES * 60 ? (
+                  // Not due until after the next opening: a time of day reads better than a countdown of many hours.
+                  <div className="timer">
+                    <div className="timer-label">
+                      <span>Respond by</span>
+                      <span>{clockTime(o.acceptDeadline!, timezone)}</span>
+                    </div>
                   </div>
-                  <div className="timer-track" role="progressbar" aria-label={left === null ? "Time the guest has waited" : "Time left to respond"} aria-valuemin={0} aria-valuemax={ACCEPT_WINDOW_S} aria-valuenow={left ?? waited}>
-                    <div className="timer-fill" style={{ width: `${pct}%` }} />
+                ) : (
+                  <div className={`timer ${urgent ? "urgent" : ""}`}>
+                    <div className="timer-label">
+                      <span>{left === null ? (urgent ? "Guest is waiting" : "Waiting") : urgent ? "Respond now" : "Respond within"}</span>
+                      <span>{clock(left ?? waited)}</span>
+                    </div>
+                    <div className="timer-track" role="progressbar" aria-label={left === null ? "Time the guest has waited" : "Time left to respond"} aria-valuemin={0} aria-valuemax={ACCEPT_WINDOW_S} aria-valuenow={Math.min(left ?? waited, ACCEPT_WINDOW_S)}>
+                      <div className="timer-fill" style={{ width: `${pct}%` }} />
+                    </div>
                   </div>
-                </div>
+                )}
                 <div className="prep-row">
                   <span className="label">Ready in (minutes)</span>
                   <div className="chips" role="group" aria-label="Ready in minutes">

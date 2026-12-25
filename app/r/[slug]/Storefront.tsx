@@ -19,7 +19,7 @@ import "./storefront-templates.css";
 
 type Category = { id: string; name: string; items: Item[] };
 type Store = {
-  restaurant: { name: string; timezone: string; taxRateBps: number; orderingOpen: boolean; openNow: boolean; asap: string | null; branding: RestaurantBranding; pickupHours?: HoursPeriod[] };
+  restaurant: { name: string; timezone: string; taxRateBps: number; orderingOpen: boolean; openNow: boolean; opensAt?: string | null; asap: string | null; branding: RestaurantBranding; pickupHours?: HoursPeriod[] };
   categories: Category[];
 };
 type Quote = {
@@ -515,6 +515,7 @@ export default function Storefront({ slug, table, preview }: { slug: string; tab
                     tipCents={tipCents}
                     totalCents={totalCents}
                     canOrder={canOrder && issues.length === 0 && !pricing}
+                    opens={!table && restaurant.opensAt ? { at: restaurant.opensAt, timeZone: restaurant.timezone } : null}
                     onClearCart={() => {
                       if (!table) rememberOrder(slug, cart, (id) => items.get(id)?.name);
                       setCart([]);

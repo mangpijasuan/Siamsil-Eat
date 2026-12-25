@@ -91,7 +91,8 @@ Scenarios. For each, record what was done and what happened:
 - [ ] **Successful order:** card authorized, kitchen accepts, payment captured, order shows as paid, application fee recorded as expected.
 - [ ] **Declined card, then retry:** the customer sees a clear failure, retries, and is charged once.
 - [ ] **Decline by the kitchen:** the hold is released and the customer is told nothing was charged.
-- [ ] **Order expiry:** an authorized order nobody accepts is released after five minutes by the worker.
+- [ ] **Order expiry:** an authorized order nobody accepts while the restaurant is open is released after five minutes by the worker.
+- [ ] **Ordering while closed:** an order placed after closing is still waiting ten minutes later, and can be accepted ([STRIPE_SANDBOX.md](STRIPE_SANDBOX.md), D2).
 - [ ] **Delayed or repeated webhook:** a webhook delivered late, or twice, does not duplicate or lose a state change.
 - [ ] **Cancel after accept (owner):** full refund is created, shows as pending, then confirmed by the `refund.*` event, and the customer's page shows it.
 - [ ] **Failed refund:** the app shows it needs attention and alerts.

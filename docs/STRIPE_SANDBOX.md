@@ -7,7 +7,7 @@ How to run Foody against a real Stripe **test** account for the first time, and 
 ## How Foody uses Stripe
 
 - **Direct charges on the restaurant's own connected account.** The payment lives on the restaurant's Stripe account and Siamsil takes an application fee. The restaurant's account pays Stripe's card fees.
-- **Authorize first, capture on accept.** The card is authorized (a hold) when the customer pays. The kitchen has five minutes to accept; accepting captures the money. Declining or letting the five minutes pass releases the hold.
+- **Authorize first, capture on accept.** The card is authorized (a hold) when the customer pays. The kitchen has five minutes to accept (or until 15 minutes after the next opening, if the restaurant is closed); accepting captures the money. Declining, or letting that time pass, releases the hold.
 - **Refunds** are full refunds started by the owner (cancel after accept). The refund is "pending" until Stripe confirms it with a `refund.*` event.
 - **Card details never reach Siamsil.** They go from the customer's browser to Stripe.
 - **Pay-later orders at a table and cash at the till never touch Stripe.** They are not part of this test.
@@ -118,9 +118,16 @@ For each one, write down what you did, what you saw in Siamsil and what you saw 
 
 ### D. Order expiry
 
-1. Place and authorize an order and leave it alone for more than five minutes with the worker running.
+1. While the restaurant is open, place and authorize an order and leave it alone for more than five minutes with the worker running.
 2. **Pass:** the order is released automatically, Stripe shows the authorization as canceled, and the customer's page says the restaurant didn't respond in time and that they weren't charged.
 3. If it is not released, check the worker heartbeat first.
+
+### D2. Ordering while closed
+
+1. In **Hours & settings**, set hours so the restaurant is closed now and opens later. Order ahead and pay with `4242 4242 4242 4242`. The payment step says when the restaurant will confirm.
+2. Leave it for ten minutes with the worker running.
+3. **Pass:** the order is still waiting. Stripe shows the payment as **Uncaptured**, the customer's page says the restaurant is closed and when it opens, and the kitchen ticket says **Respond by** 15 minutes after opening, without beeping.
+4. Accept it. Stripe shows **Succeeded**. Put the opening hours back.
 
 ### E. Delayed or repeated webhook
 

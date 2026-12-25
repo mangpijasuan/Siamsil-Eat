@@ -17,6 +17,8 @@ type Order = {
   table: { label: string; qrToken: string } | null;
   number: number;
   status: string;
+  /** Set while the restaurant is closed and will answer this order after it opens. */
+  opensAt: string | null;
   /** Set once a refund has started: the customer is told how it is going. */
   refundStatus: "pending" | "succeeded" | "failed" | null;
   customerName: string;
@@ -72,6 +74,11 @@ function dineInLook(order: Order, base: Look): Look {
     default:
       return base;
   }
+}
+/** An order placed while the restaurant is closed: nobody is there to accept it yet. */
+function closedLook(order: Order, base: Look): Look {
+  const opens = clockTime(order.opensAt!, order.restaurant.timezone);
+  return { ...base, title: "Order received", body: `The restaurant is closed right now and will confirm your order after it opens (${opens}). Your card is on hold, not charged yet.`, icon: "clock" };
 }
 const FINAL = new Set(["completed", "declined", "expired", "cancelled", "payment_failed", "abandoned"]);
 
@@ -148,7 +155,7 @@ export default function OrderPage({ params }: { params: Promise<{ token: string 
   }, [token]);
 
   useEffect(() => {
-    if (order) document.title = `${STATES[order.status]?.title ?? "Your order"} · ${order.restaurant.name}`;
+    if (order) document.title = `${order.opensAt ? "Order received" : STATES[order.status]?.title ?? "Your order"} · ${order.restaurant.name}`;
   }, [order]);
 
   if (missing) {
@@ -176,7 +183,7 @@ export default function OrderPage({ params }: { params: Promise<{ token: string 
 
   const dineIn = order.orderType === "dine_in" && !!order.table;
   const baseLook = STATES[order.status] ?? { title: "Order update", body: "", icon: "info" as IconName, tone: "neutral" as const, step: -1 };
-  const look = dineIn ? dineInLook(order, baseLook) : baseLook;
+  const look = dineIn ? dineInLook(order, baseLook) : order.opensAt ? closedLook(order, baseLook) : baseLook;
   const steps = dineIn ? DINE_IN_STEPS : STEPS;
   const pickup = clockTime(order.pickupAt, order.restaurant.timezone, true);
   const live = !FINAL.has(order.status);

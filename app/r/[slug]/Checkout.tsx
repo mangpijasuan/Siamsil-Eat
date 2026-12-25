@@ -5,7 +5,7 @@ import { loadStripe } from "@stripe/stripe-js/pure";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../../icons";
 import { Alert, Button } from "../../ui";
-import { money } from "@/lib/format";
+import { clockTime, money } from "@/lib/format";
 import { PLACED_STATUSES, forgetPendingCart } from "@/lib/pending-cart";
 
 export type CheckoutLine = { itemId: string; quantity: number; optionIds: string[]; note: string };
@@ -31,10 +31,12 @@ export default function Checkout(props: {
   /** Called just before the card form may send the browser to the bank (3D Secure), so the order page can clear the cart. */
   onCardRedirect?: (orderToken: string) => void;
   promoCode?: string;
+  /** Set while the restaurant is closed: the guest is told, before paying, when the order will be confirmed. */
+  opens?: { at: string; timeZone: string } | null;
   /** Set for guests at a table: name and phone are optional, and they can pay now or later. */
   table?: CheckoutTable;
 }) {
-  const { slug, lines, pickup, tipCents, totalCents, canOrder, onClearCart, onCardRedirect, table, promoCode } = props;
+  const { slug, lines, pickup, tipCents, totalCents, canOrder, onClearCart, onCardRedirect, table, promoCode, opens } = props;
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [touched, setTouched] = useState(false);
@@ -138,7 +140,7 @@ export default function Checkout(props: {
             <Icon name="card" size={16} /> Secure
           </span>
         </div>
-        <p className="small muted">Your card is only held until the restaurant accepts. If they can't take the order, the hold is released.</p>
+        <p className="small muted">Your card is only held until the restaurant accepts. {opens ? `They're closed now and will confirm after they open (${clockTime(opens.at, opens.timeZone)}). ` : ""}If they can't take the order, the hold is released.</p>
         {started.payment.provider === "fake" ? (
           <FakePay token={started.orderToken} total={started.order.totalCents} onDone={onClearCart} />
         ) : (

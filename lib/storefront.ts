@@ -1,9 +1,10 @@
 import { eq } from "drizzle-orm";
 import { businessHours, restaurants } from "../db/schema";
 import type { MenuTree } from "./cart";
-import { pool, withTenant } from "./db";
+import { canAnswerInTime } from "./acceptance";
+import { pool, withTenant, type Tx } from "./db";
 import { HttpError } from "./http";
-import { computeSlots, isOpenNow, type HoursPeriod } from "./hours";
+import { computeSlots, isOpenNow, nextOpening, type HoursPeriod } from "./hours";
 import { imageUrl } from "./images";
 import { getMenu } from "./menu";
 import { parseBranding, type RestaurantBranding } from "./restaurant-branding";
@@ -40,6 +41,13 @@ export async function loadStoreById(restaurantId: string): Promise<Store> {
   return loadStore(found[0].slug);
 }
 
+/** A location's weekly opening periods. Call inside the restaurant's scope. */
+export async function openingPeriods(db: Tx, locationId: string | null): Promise<HoursPeriod[]> {
+  if (!locationId) return [];
+  const hours = await db.select().from(businessHours).where(eq(businessHours.locationId, locationId));
+  return hours.map((h) => ({ weekday: h.weekday, opens: h.opens.slice(0, 5), closes: h.closes.slice(0, 5) }));
+}
+
 /** Looks up a restaurant by its public slug, then reads its menu and hours inside that restaurant's scope. */
 export async function loadStore(slug: string): Promise<Store> {
   const found = await pool.query("select * from public_restaurant_by_slug($1)", [slug]);
@@ -62,13 +70,7 @@ export async function loadStore(slug: string): Promise<Store> {
 
   const { menu, periods } = await withTenant(restaurant.id, async (db) => {
     const menu = await getMenu(db);
-    const hours = restaurant.defaultLocationId
-      ? await db.select().from(businessHours).where(eq(businessHours.locationId, restaurant.defaultLocationId))
-      : [];
-    return {
-      menu,
-      periods: hours.map((h) => ({ weekday: h.weekday, opens: h.opens.slice(0, 5), closes: h.closes.slice(0, 5) })),
-    };
+    return { menu, periods: await openingPeriods(db, restaurant.defaultLocationId) };
   });
   return { restaurant, menu, periods };
 }
@@ -77,6 +79,7 @@ export const orderingEnabled = (r: PublicRestaurant) => r.status !== "paused" &&
 
 export function pickupSlots(store: Store, now = new Date()): Date[] {
   if (!orderingEnabled(store.restaurant)) return [];
+  if (!canAnswerInTime(now, { timeZone: store.restaurant.timezone, periods: store.periods })) return [];
   return computeSlots({
     now,
     timeZone: store.restaurant.timezone,
@@ -105,6 +108,8 @@ export function toPublicStore(store: Store, now = new Date()) {
       taxRateBps: restaurant.taxRateBps,
       orderingOpen: orderingEnabled(restaurant),
       openNow: open,
+      // When a closed restaurant next opens, so a guest ordering ahead knows when the order will be confirmed.
+      opensAt: open ? null : nextOpening(now, restaurant.timezone, periods)?.toISOString() ?? null,
       minPrepMinutes: restaurant.minPrepMinutes,
       pickupHours: periods,
       branding: storefrontPublishingEnabled() && template ? { ...branding, template } : branding,
